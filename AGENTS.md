@@ -1,44 +1,53 @@
 # AGENTS.md
 
-## What this repo is
+## 这是什么仓库
 
-Tcl/Shell-driven digital IC physical-design (digital backend) reference flow for Synopsys DC, Formality, ICC2, PrimeTime, StarRC, Siemens Calibre, and Ansys RedHawk. It is **not a software package**: no root build, lint, CI, or test commands exist. Validate changes by running the smallest affected stage/corner and checking real tool logs, reports, and artifacts.
+Tcl/Shell 驱动的数字 IC 后端参考流程（DC / Formality / ICC2 / PrimeTime / StarRC / Calibre / RedHawk）。**不是软件工程**：根目录没有 build、lint、CI 或测试命令，验证方式是运行最小受影响阶段并检查工具日志与产物。
 
-The checked-in stage directories do **not** form one runnable design. Project configurations are mixed (`00_dc`/`01_fm_post_dc` = `CNN`, `02_pr` = `soc_pad_wrapper`, `03_fm_post_pr` = `conv`, `eco`/`04_pt`/`05_pv`/`06_power` = `image_icb`). Before crossing a stage boundary, reconcile top module, netlist/SDC/SVF/DEF/GDS/SPEF names, libraries, corners, and output consumers. Treat all absolute paths and project names as config, never defaults.
+检出内容**不能端到端跑通**：各阶段属于不同项目（`00_dc`、`01_fm_post_dc` = `CNN`；`02_pr` = `soc_pad_wrapper`；`03_fm_post_pr` = `conv`；`eco`、`04_pt`、`05_pv`、`06_power` = `image_icb`）。跨阶段前先统一顶层模块、网表/SDC/SVF/DEF/GDS/SPEF 文件名、库、角点和上下游路径。绝对路径和设计名都是配置，不是默认值。
 
-Detailed Chinese workflow guidance: [README.md](README.md). Read it before touching flow scripts.
+流程细节以 [README.md](README.md) 为准；`doc/*.md` 是学习笔记，与脚本冲突时以脚本为准。
 
-## Environment constraints
+## 环境约束
 
-- Linux/Unix EDA environment only; scripts require a licensed toolchain. Bash/C-shell wrappers and `tee` do not run under Windows PowerShell.
-- Most scripts use relative paths — run them **from their own stage directory**.
-- Repository Tcl is Synopsys EDA Tcl (`synopsys-eda-tcl` dialect per `.vscode/settings.json`), not generic Tcl.
+- 仅限带许可证的 Linux/Unix EDA 环境；Bash/C shell 包装器、`tee`、商业 EDA 二进制不能在 Windows PowerShell 下运行。
+- 绝大多数脚本用相对路径，**必须在所属阶段目录内执行**（`02_pr` 的 Tcl 直接 `source scripts/...`，换目录即失败）。
+- Tcl 是 Synopsys EDA Tcl（`.vscode/settings.json` 里 `synopsys-eda-tcl` 方言），不是通用 Tcl。
+- 本机缺少关键输入，运行前需补齐：`../../RTL`（DC/FM 默认 `rtlDir`）、`02_pr/data/soc_pad_wrapper.v`（被 .gitignore 排除，仅本地保留）、`02_pr/nlib/`（空）、`/mnt/hgfs/Em/40NM`（PT 库、StarRC `.smc`、RedHawk `.gsr` 大量引用，本机不存在）。这些不是 bug，不要"顺手修成"相对路径。
 
-## Key commands
+## 命令
+
+在 PD 项目跑 DC 时，直接在 `00_dc/` 执行 `./run_dc.sh`，新结果留在原目录。每次启动新一轮前先确认没有在跑的 DC，将旧网表、报告、生成日志和其他上轮产物移到项目根目录 `tmp/` 下新建的唯一子目录。保留脚本、RTL、库、约束及 `logs/extract_error_warning.py`。使用 `compile` 或 `auto` 时，保留本轮要复用的未映射 DDC、原始 SVF 和校验清单。不要用 `clean.sh` 代替迁移。
 
 ```bash
-cd 00_dc && ./run_dc.sh            # DC synthesis; adapt rtlDir/TOP_MODULE/switches first
-python scripts/find_rtl.py         # from RTL source root: writes rtl_verilog.list + rtl_sverilog.list next to itself
-cd 01_fm_post_dc && ./run_fm.sh    # verify Formality's final verify result, not shell exit code
+cd 00_dc && ./run_dc.sh                       # dc_shell-xg-t；开关在 run_dc.sh 的 export 里，Tcl 用 getenv 读取
+python3 00_dc/scripts/rtl_filelist.py --root ../LZR_ASIC --check  # 从 PD 根目录检查三份清单，默认预览，确认后用 --write
+cd 01_fm_post_dc && ./run_fm.sh               # fm_shell -64bit；看 verify 结论，不看 shell 退出码
 cd 02_pr && icc2_shell -f scripts/01_import_netlist.tcl
-cd 04_pt/starrc && ./run_starrc.sh # launches corners in background WITHOUT wait
+cd 04_pt/starrc && ./run_starrc.sh            # 11 个角点全部 `&` 后台启动，无 wait
 cd 04_pt/sta/<corner> && pt_shell -f run_pt.tcl
-cd 06_power/apldi/hvt && sh apldi.cmd
+cd 05_pv/drc && ./run_drc.sh                  # Calibre DRC + Antenna
+cd 06_power/apldi/hvt && sh apldi.cmd         # apldi / aplmerge，产物在 06_power/apldi/outputs/
 cd 06_power/ele_static_power && redhawk -f run_static_power.tcl
 ```
 
-## Stage gotchas
+日志排错：DC 的 read、compile 不论成功或失败，都应使用 `00_dc/logs/extract_error_warning.py` 提取诊断。入口会自动调用，运行后核对本轮 `*_err_war.log` 和原日志，向用户提供摘要路径与重点警告。若中断未生成，手动传入本轮日志补提取。两个 FM 阶段沿用各自 log 目录下的同名脚本。
 
-- **ICC2 (`02_pr`)**: numbered scripts `01_import_netlist.tcl`…`09_chipfinish.tcl` are dependency order, not a batch to run blindly. `00_common_design_settings.tcl` is shared source, not an entry. Iterate on `02_floorplan.tcl`/`03_power_routing.tcl`; later stages require the prior NDM database. Several stages force-delete their target NDM/report dirs; `09_chipfinish.tcl` rebuilds `02_pr/outputs/` — verify actual LEF artifacts, `outputs/` may not match declared paths. `scripts/teacher/` is reference material, not mixable with main numbered stages.
-- **StarRC/PT**: `run_starrc.sh` returns before corners finish — wait for all background jobs and check logs, parasitic files, short/open results. `run_pt.sh` runs corners sequentially with no fail-fast; single-corner runs are the norm. Current extraction/STA consume `image_icb` ECO NDM, not `02_pr` output.
-- **03_fm_post_pr** is knowingly blocked: fix `conv` vs `soc_pad_wrapper`, `post_pr_Dir`, `.v.gz` compressed netlist reading, and `TOPDIR`/`topDir` Tcl mismatch together, not piecemeal.
-- **PV (`05_pv`)**: ICW merge (`run_icw.csh`, no shebang), Calibre merge, DRC, LVS, and Dummy paths do not auto-connect; multiple scripts delete/recreate local dirs, contain machine paths and stale refs. `merge_dummy.tcl` only merges an externally produced `Dummy.gds`.
-- **ECO (`eco/`)**: `fix_drc.tcl`/`fix_hold.tcl`/`fix_stup.tcl` **overwrite** `eco/scripts/fix_ecotiming.tcl` — do not treat it as a stable fixed input. `09_chipfinish.tcl` mutates design state and rebuilds outputs/reports. After ECO, re-run affected PT/PV/Power checks.
-- **APL-DI/RedHawk**: outputs only cover configured FF/SS corners; regenerate on library/VT/corner changes. GSR files keep stale `03_pt` parasitic paths and tolerant options — do not let them mask LEF/DEF/library mismatches.
+## 阶段陷阱
 
-## Editing boundaries
+- **ICC2（`02_pr`）**：`01`…`09` 是依赖顺序，不是批处理。每步 `copy_lib` 上一阶段 `nlib/${design}_NN_*.nlib` 后再改，不能跳步或空会话直跑。`00_common_design_settings.tcl` 是共享 source，不是入口。`02_floorplan`/`03_power_routing` 需要反复迭代。每个阶段先 `file delete -force` 同名 NDM/报告目录；`09_chipfinish.tcl` 删除并重建 `outputs/`。`scripts/teacher/` 是参考材料，不要与主流程混用。改 SDC 前可先跑 `02_pr/data/comment_sdc_commands.py`（注释掉 `set_ideal_network`/`set_max_area`/`set_case_analysis`/`set_max_fanout` 等 DC 遗留约束），它会原地改文件。
+- **`03_fm_post_pr` 是已知阻断项**：`TOP_MODULE=conv` 与 PR 的 `soc_pad_wrapper` 不符；`post_pr_Dir` 指向 `../02_pr/data`，而 Chip Finish 写 `../02_pr/outputs`；PR 输出是 `.v.gz` 需改读法；`run_fm.tcl` 定义 `TOPDIR` 却使用未定义的 `${topDir}`。要一起修，不要只改一处。
+- **StarRC/PT**：`run_starrc.sh` 返回 ≠ 提取完成，等全部后台任务并检查 `*_err_war`/`short.sum`/`open.sum`/`mf_sta*.sum` 与 11 份 SPEF。`run_pt.sh` 顺序跑 20 个角点，无 fail-fast、无汇总，单角点重跑才是常规做法。`04_pt/sta/clear.sh` 会删除每个角点目录里除 `run_pt.tcl` 外的所有文件。
+- **当前 PT/StarRC 消费的是 `eco/` 的 `image_icb` 输出**（`eco/outputs/*.v.gz`、`eco/nlib/*.nlib`、`04_pt/starrc/*/*.cmd`），不是 `02_pr` 的 `soc_pad_wrapper`。
+- **PV（`05_pv`）**：ICW 合并、Calibre 合并、DRC、LVS、Dummy 各自独立，不自动串联。`run_icw.csh` 无 shebang，且先删 `../data/pr_outputs` 再复制 `02_pr/outputs`；`merge.tcl`、`drc.cmd`/`ant.cmd` 内有 `/mnt/hgfs/...`、`/home/master/Desktop/04_pv/...` 等机器路径和旧 `04_pv` 目录名；`merge_dummy.tcl` 只合并外部生成的 `Dummy.gds`。
+- **ECO（`eco/`）**：`fix_drc.tcl`/`fix_hold.tcl`/`fix_stup.tcl` 会用 `write_changes` **覆盖** `eco/scripts/fix_ecotiming.tcl`，它不是稳定输入。`eco/scripts/09_chipfinish.tcl` 直接 `open_lib nlib/${design}_09_chipfinish.nlib`（不是 copy），并删重建 `outputs/`、`rpts/`。ECO 改了网表/布局后必须重跑 StarRC → PT → 受影响的 PV/Power，不能只重跑 PT。
+- **APL-DI/RedHawk**：`apldi.cmd` 一次生成 `.cdev`/`.pwcdev`/`.spiprof`，只覆盖其配置的 FF/SS 角点；换库、VT 或角点要重新生成。`*.gsr` 里 SPEF 仍写 `../../03_pt/starrc/...`（实际目录是 `04_pt`），DEF 取 `eco/outputs`，并带容错选项——不要让它们掩盖 LEF/DEF/库不一致。
+- **`07_signoff_check/`** 是已加载设计的交互会话片段，不是独立脚本：`01_check_net_length.tcl` 会插入 buffer 改设计；`check_dcap_ecocap.tcl` 的选择是覆盖而非累加。
 
-- Search all downstream Formality/ICC2/PT/PV/ECO/RedHawk consumers when renaming designs, corners, libs, or output filenames.
-- `00_dc/clean.sh`, Formality wrappers, numbered ICC2/ECO stages, and PV merge scripts delete/recreate local dirs — preserve needed results before running.
-- Never commit PDK files, `.db`, LEF/tech libs, NDM databases, GDS/OASIS, extraction DBs, or large generated netlists. Check `.gitignore` and `git status` first; `git status` noise (`doc/*.md`, etc.) is intentional.
-- Shell completion of `tee`, a wrapper, or a created log alone proves nothing — inspect tool exit status, full logs, and expected artifacts.
+## 修改与提交
+
+- 改设计名、输出名、角点、库或目录后，全仓库搜索下游消费者（Formality、ICC2、StarRC/PT、PV、ECO、RedHawk 的 `.gsr`/`.cmd`/`.smc`）。
+- 会删除/重建本地目录的脚本：`00_dc/clean.sh`、两个 `run_fm.sh`、编号 ICC2/ECO 阶段、PV 合并脚本。执行前确认待保留结果。
+- 不提交 PDK、`.db`、LEF/tech 文件、NDM、GDS/OASIS、提取数据库和大网表；`.gitignore` 已覆盖大部分路径（`eco/data/lef/` 里 13 个 LEF 是历史遗留，不要照此新增）。提交前看 `git status`，生成物噪声要区分。
+- 单分支 `main` 直接提交，日志沿用中文 `feat:`/`fix:`/`chore:` 风格。
+- shell 返回 0、`tee` 成功、日志文件存在都不能证明跑通；必须看工具真实退出状态、完整日志中的 error/unresolved、以及预期产物能否被下游读取。

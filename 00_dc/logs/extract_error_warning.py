@@ -1,125 +1,91 @@
 #!/usr/bin/env python3
-"""
-Automatically scans for *.log files in the SCRIPT'S directory, 
-extracts Errors/Warnings, deduplicates by type, and counts occurrences.
-"""
-
-from __future__ import annotations
-
+"""Summarize DC logs by diagnostic code, with original line numbers."""
+import argparse
+from collections import Counter
+from pathlib import Path
 import re
 import sys
-from collections import defaultdict
-from pathlib import Path
-from typing import Dict, List, Tuple
 
-# Regex Patterns
-LEVEL_RE = re.compile(r"^\s*(Error|Warning)\s*:\s*(.*)$", re.IGNORECASE)
-TYPE_CODE_RE = re.compile(r"\(([A-Za-z][A-Za-z0-9_-]*-\d+)\)\s*$")
-LEADING_LOC_RE = re.compile(r"^.+?:\d+\s*:\s*")
-QUOTED_RE = re.compile(r"'[^']*'|\"[^\"]*\"")
-INDEX_RE = re.compile(r"\[\d+\]")
-SPACE_RE = re.compile(r"\s+")
+LEVELS = ("Fatal", "Error", "Warning")
+START = re.compile(r"^\s*(Fatal(?: error)?|Error|Warning)\s*:\s*(.*)$", re.I)
+CODE = re.compile(r"\(([A-Za-z][\w-]*-\d+)\)\s*$")
 
-def normalize_message(message: str) -> str:
-    """Normalize message text to group similar errors together."""
-    s = LEADING_LOC_RE.sub("", message)
-    s = QUOTED_RE.sub("<STR>", s)
-    s = INDEX_RE.sub("[N]", s)
-    s = SPACE_RE.sub(" ", s).strip()
-    return s
 
-def parse_line(line: str) -> Tuple[str, str, str] | None:
-    """Parse a single log line into (level, type_key, sample_message)."""
-    m = LEVEL_RE.match(line)
-    if not m:
-        return None
-
-    level = m.group(1).capitalize()
-    message = m.group(2).strip()
-
-    code_match = TYPE_CODE_RE.search(message)
-    if code_match:
-        type_key = code_match.group(1)
-    else:
-        type_key = normalize_message(message)
-
-    return level, type_key, message
-
-def analyze_log(log_path: Path) -> Dict[str, Dict[str, object]]:
-    """Analyzes the log and returns a summary dictionary."""
-    result: Dict[str, Dict[str, object]] = {
-        "Error": defaultdict(lambda: {"count": 0, "sample": ""}),
-        "Warning": defaultdict(lambda: {"count": 0, "sample": ""}),
-    }
-
-    try:
-        with log_path.open("r", encoding="utf-8", errors="ignore") as f:
-            for raw_line in f:
-                parsed = parse_line(raw_line.rstrip("\n"))
-                if not parsed:
+def messages(stream):
+    pending = None
+    for number, line in enumerate(stream, 1):
+        match = START.match(line)
+        if pending:
+            first, level, message = pending
+            # DC can put the diagnostic code on an indented continuation line.
+            if not match and line[:1].isspace() and line.strip() and number <= first + 8:
+                message += " " + line.strip()
+                if not CODE.search(message):
+                    pending = first, level, message
                     continue
+                yield first, level, message
+                pending = None
+                continue
+            yield pending
+            pending = None
+        if match:
+            level = match[1].split()[0].capitalize()
+            record = number, level, match[2].strip()
+            if CODE.search(record[2]):
+                yield record
+            else:
+                pending = record
+    if pending:
+        yield pending
 
-                level, type_key, message = parsed
-                bucket = result[level][type_key]
-                bucket["count"] += 1
-                if not bucket["sample"]:
-                    bucket["sample"] = message
-    except Exception as e:
-        print(f"Error reading {log_path.name}: {e}")
 
-    return result
+def summarize(log):
+    counts = Counter()
+    samples = {}
+    with log.open(encoding="utf-8", errors="replace") as stream:
+        for line, level, message in messages(stream):
+            code = CODE.search(message)
+            key = (level, code[1] if code else message)
+            counts[key] += 1
+            samples.setdefault(key, (line, message))
 
-def format_summary(summary: Dict[str, Dict[str, object]], log_path: Path) -> str:
-    """Formats the analysis results into a string for writing to a file."""
-    lines: List[str] = []
-    lines.append(f"Log: {log_path.absolute()}")
-    lines.append("-" * 40)
+    totals = {lvl: sum(n for (level, _), n in counts.items() if level == lvl)
+              for lvl in LEVELS}
+    summary = " | ".join(f"{lvl}: {totals[lvl]}" for lvl in LEVELS)
+    lines = [f"Log: {log.name}", summary, "按编号汇总，行号指向原日志首例。"]
+    for level in LEVELS:
+        keys = [key for key in counts if key[0] == level]
+        if keys:
+            lines.extend(["", f"[{level}] {totals[level]} 条，{len(keys)} 组"])
+        for key in sorted(keys, key=lambda k: (-counts[k], samples[k][0])):
+            line, message = samples[key]
+            label = key[1] if CODE.search(message) else "无编号"
+            lines.append(f"{label:<14} {counts[key]:>6} 次  L{line}  {message}")
 
-    for level in ("Error", "Warning"):
-        groups = summary[level]
-        total = sum(item["count"] for item in groups.values())
-        lines.append(f"[{level}] Total: {total}, Unique Types: {len(groups)}")
+    out = log.with_name(log.stem + "_err_war.log")
+    out.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+    print(f"{summary} -> {out}")
+    return bool(totals["Fatal"] or totals["Error"])
 
-        # Sort by count descending, then alphabetically by key
-        sorted_items = sorted(groups.items(), key=lambda kv: (-kv[1]["count"], kv[0]))
-        for type_key, item in sorted_items:
-            lines.append(f"- Type:   {type_key}")
-            lines.append(f"  Count:  {item['count']}")
-            lines.append(f"  Sample: {item['sample']}")
-            lines.append("")
 
-        if not groups:
-            lines.append("- None")
-            lines.append("")
+def main():
+    parser = argparse.ArgumentParser(description="汇总单个 DC 日志或目录中的日志")
+    parser.add_argument("target", nargs="?", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument("--fail-on-error", action="store_true", help="发现 Error 或 Fatal 时返回 1")
+    args = parser.parse_args()
+    target = args.target
+    candidates = target.rglob("*.log") if target.is_dir() else [target]
+    logs = sorted(p for p in candidates if p.is_file() and not p.name.endswith("_err_war.log"))
+    if not logs:
+        parser.error(f"没有找到原始日志: {target}")
+    failed = False
+    for log in logs:
+        try:
+            failed |= summarize(log)
+        except OSError as exc:
+            parser.error(str(exc))
+    return int(args.fail_on_error and failed)
 
-    return "\n".join(lines).rstrip() + "\n"
-
-def main() -> None:
-    # CHANGE: Default to script's directory instead of terminal's CWD
-    script_dir = Path(__file__).parent.resolve()
-    
-    # Allow passing a directory as an argument
-    target_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else script_dir
-
-    print(f"Scanning directory: {target_dir}")
-
-    input_logs = sorted([
-        p for p in target_dir.glob("*.log") 
-        if not p.name.endswith("_err_war.log")
-    ])
-
-    if not input_logs:
-        print(f"No log files found in: {target_dir}")
-        return
-
-    for log_path in input_logs:
-        summary = analyze_log(log_path)
-        text = format_summary(summary, log_path)
-        
-        # Generate output file name
-        out_path = log_path.with_name(f"{log_path.stem}_err_war.log")
-        out_path.write_text(text, encoding="utf-8", newline="\n")
-        print(f"Generated: {out_path.name}")
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
