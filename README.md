@@ -158,6 +158,12 @@ python3 scripts/rtl_filelist.py --root ../../LZR_ASIC --check
 > [!WARNING]
 > 只有日志按次分目录。`WORK/`、`rpts/` 和 `outputs/` 会复用，单跑 `read` 后可能仍有上次的成品网表。[clean.sh](00_dc/clean.sh) 会从调用者当前目录删除 `outputs/`、`rpts/`、`WORK/`、`alib*`、`filename*`、`default.svf` 和 `command.log`，保留 `logs/`。运行前确认工作目录和待保留结果，综合期间不要清理。
 
+#### SS / FF 库配对与复核
+
+编译时在读入 DDC 前用 `set_min_library` 配对 10 组库。标准单元沿用 basic 模型，三种 VT 和 PAD 的最大延迟角为 SS 0.99 V、125 °C，最小延迟角为 FF 1.21 V、−40 °C。六份 SRAM 采用原 SS 0.90 V 和项目 PT 快角对应的 FF 1.21 V。当前网表没有这些 SRAM 实例，改用宏前须按供电规格重新选择角点。库放在 `00_dc/data/lib/`，不提交 Git。查看 `rpts/libraries.rpt` 及 setup、hold 报告的 Operating Conditions 确认生效。
+
+回读原 SS 单角综合的网表，保留原约束时，SS 最差 Setup 为 +0.00026 ns，FF 最差 Hold 为 −0.20206 ns。显式加入 FF 后尚未重新综合。旧设计全局最大电容约 0.01245 pF，低于 PBS4RN/PAD 自身的 3.824 pF。库最小总负载 9.824 pF，外加 6 pF 仅用于试算，实际需结合板级负载和接口时序重新约束。
+
 #### 全芯片实测记录
 
 在 Linux 上用 DC X-2025.06-SP4 分别从 RTL 开始运行。两轮使用相同的 50 个 Verilog 文件、1 个 SystemVerilog 文件、库和设计约束。按两次 DC 会话的 elapsed time 相加计时。
@@ -177,9 +183,11 @@ python3 scripts/rtl_filelist.py --root ../../LZR_ASIC --check
 | 开启 | 8 核 | 57 分 13 秒 | 6121 秒 | 6257 MB |
 | 开启 | 16 核 | 62 分 55 秒 | 11395 秒 | 7744 MB |
 
+**测试平台与超线程勘误**。本机为第 13 代 Intel Core i5-13500HX。Intel 在[规格更新第 42 页（RPL081）](https://cdrdv2-public.intel.com/740518/740518_033.pdf#page=42)中记录了这一代处理器的超线程问题。开启 HT 后，在特定微架构条件下，同一物理核上的一个逻辑线程执行长延迟指令时，可能延迟另一个逻辑线程的指令执行。Intel 指出 BIOS 可能缓解该问题。本次测试未确认触发 RPL081，不能据此将耗时差异归因于该勘误。8 核与 16 核是 DC 的并行上限，两者对比时 HT 均开启。
+
 同为 8 核时，关闭超线程少用 4 分 22 秒（7.6%）。开启超线程时，8 核比 16 核少用 5 分 42 秒（9.1%）。每种配置仅测一次，结果可能受温度和后台负载影响。上表采用相同报告项，与早期 48 分 14 秒的旧脚本记录分开比较。仓库默认上限为 8 核。
 
-三次正式综合的网表及 SDC 去掉注释后分别一致，最差 Setup、Hold 和单元面积也一致。三份成品 DDC 重新读取并链接后均有 515 个时钟、0 个未映射单元。当前仍有以下限制。
+三次正式综合的网表及 SDC 去掉注释后分别一致，最差 Setup、Hold 和单元面积也一致。三份成品 DDC 重新读取并链接后均有 515 个时钟、0 个未映射单元。以下数据来自引入 FF 前的单角基准。
 
 - SS 角最差 Setup 为 +0.00026 ns，位于 PUF，最差 Hold 为 +0.01825 ns。仍需快角和布线后检查。
 - 256 个时序环路需对照环振实例逐一核实。UART_RX、UART_TX 两个端点未约束最大延迟，外部 SRAM 延迟为临时预算。
