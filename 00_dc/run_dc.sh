@@ -1,4 +1,22 @@
 #!/usr/bin/env bash
+# ===================== DC 综合用法（在 00_dc/ 下执行） =====================
+# 首次接入或更换设计、工艺库时，按以下顺序操作：
+# 1. 确认旧产物不再使用，先 ./clean.sh all 将其移到 ../tmp/。
+# 2. 修改下方 rtlDir、TOP_MODULE、核数和综合开关。相对路径以 00_dc/ 为基准。
+# 3. 检查 RTL 根目录的 rtl_verilog.list、rtl_sverilog.list、rtl_include.list。
+#    可用 python3 scripts/rtl_filelist.py --root <RTL工程目录> --check 核对清单。
+# 4. 准备 data/lib/ 下的 .db，在 scripts/00_setup.tcl 配置标准单元、SRAM 和 IO 库。
+#    核对 scripts/02_compile.tcl 的 SS/FF 配对规则，SS 用于映射，FF 仅用于最小延迟。
+# 5. 按实际设计编写 data/<顶层>.tcl，核对时钟、IO 延迟、负载和时序例外。
+#    若有专用后处理，检查 data/<顶层>_post.tcl 中的实例和库单元。
+# 6. 运行 ./run_dc.sh all，检查 logs/*_err_war.log、rpts/qor_summary.rpt 和 outputs/。
+#
+# ./run_dc.sh all       重新读取 RTL 并综合
+# ./run_dc.sh read      只读取、展开和检查 RTL，生成未映射 DDC 和配套 SVF
+# ./run_dc.sh compile   复用读取结果进行综合，缓存无效时停止
+# ./run_dc.sh auto      默认模式，缓存有效则复用，否则执行 all
+# 仅改约束时先 ./clean.sh，修改约束后运行 ./run_dc.sh auto 即可。
+# ===========================================================================
 set -Eeuo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
@@ -16,102 +34,24 @@ export power_switch=true                  # 功耗优化
 export fix_hold_switch=true               # 增量修复 hold
 # ===================== 用户配置区结束 ================================
 
-# 运行环境与目录锁
-export exit_switch=true
-case "$mode" in
-    read|compile|all|auto) ;;
-    *) echo "Usage: $0 [read|compile|all|auto]" >&2; exit 2 ;;
-esac
-mkdir -p logs rpts outputs WORK
-fail() { echo "DC ERROR: $*" >&2; exit 1; }
-command -v python3 >/dev/null || fail "Missing python3"
-[[ -r logs/extract_error_warning.py ]] || fail "Missing log analyzer"
-dc=$(command -v dc_shell-xg-t) || { echo "Missing dc_shell-xg-t" >&2; exit 1; }
-base="outputs/$TOP_MODULE"
-ddc="${base}_unmapped.ddc"
-svf="${base}_unmapped.svf"
-manifest="${base}_unmapped.sha256"
-run=$(mktemp -d "logs/$(date +%Y%m%d-%H%M%S).XXXXXX")
-exec 9>WORK/.dc.lock
-flock -n 9 || fail "Another run is using WORK"
-
-# 自动识别三份清单。只向 DC 传递去掉空行和整行注释的副本。
-export DC_LIST_DIR="$run"
-for kind in verilog sverilog include; do
-    src="$rtlDir/rtl_$kind.list"
-    dst="$run/rtl_$kind.list"
-    if [[ -e $src || -L $src ]]; then
-        [[ -f $src && -r $src ]] || fail "Cannot read $src"
-        awk '{sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "")} NF && !/^#/ && index($0, "//") != 1' "$src" > "$dst"
-    else
-        : > "$dst"
-    fi
-    echo "$kind: $(wc -l < "$dst")"
-done
-[[ -s $run/rtl_verilog.list || -s $run/rtl_sverilog.list ]] ||
-    fail "No RTL entries in $rtlDir/rtl_{verilog,sverilog}.list"
-
-# DDC 缓存校验
-# Only the RTL and library inputs affect DDC reuse. SDC is sourced at compile time.
-inputs() {
-    printf '%s\n' "$TOP_MODULE" "$(realpath "$dc")"
-    sha256sum "$dc" scripts/dc.tcl run_dc.sh
-    local file
-    for file in "$rtlDir"/rtl_{verilog,sverilog,include}.list; do
-        if [[ -f $file ]]; then sha256sum "$file"; fi
-    done
-    find -L "$rtlDir/rtl" data/lib -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
-}
-inputs > "$run/inputs"
-fingerprint() {
-    sha256sum "$run/inputs" | cut -d' ' -f1
-    sha256sum "$ddc" "$svf"
-}
-valid_cache() {
-    [[ -s $ddc && -s $svf && -s $manifest ]] &&
-        fingerprint > "$run/current" && cmp -s "$run/current" "$manifest"
-}
-
-# 启动 DC，检查退出状态、日志和输出文件
-stage() {
-    local name=$1 log="$run/$1.log" start=$SECONDS
-    shift
-    export read_rtl_switch=false
-    if [[ $name == read ]]; then export read_rtl_switch=true; fi
-    echo "Starting $name at $(date -Is), log=$log"
-    touch "$run/$name.start"
-    # 管道失败也先提取诊断，再返回原退出码。计时不含摘要生成。
-    local dc_rc=0 summary_rc=0 elapsed
-    "$dc" -f ./scripts/dc.tcl </dev/null 2>&1 | tee "$log" || dc_rc=$?
-    elapsed=$((SECONDS-start))
-    python3 -B logs/extract_error_warning.py --fail-on-error "$log" || summary_rc=$?
-    if (( dc_rc != 0 )); then return "$dc_rc"; fi
-    if (( summary_rc != 0 )); then return "$summary_rc"; fi
-    grep -qx "DC_STAGE_DONE $name" "$log" || fail "Incomplete $name"
-    local file
-    for file in "$@"; do
-        [[ -s $file && $file -nt "$run/$name.start" ]] || fail "Missing or stale $file"
-    done
-    echo "$name wall_seconds=$elapsed" | tee -a "$run/times"
-}
+source ./scripts/dc_runtime.sh
 
 # 按模式执行读取和编译
 if [[ $mode == auto ]]; then
     if valid_cache; then mode=compile; else mode=all; fi
 fi
 if [[ $mode == read || $mode == all ]]; then
-    : > "$manifest"
+    : > "$ready"  # 空标记无效，读取失败或中断后禁止复用
     stage read "$ddc" "$svf"
-    inputs > "$run/after_read"
-    cmp -s "$run/inputs" "$run/after_read" || fail "Inputs changed during read"
-    fingerprint > "$manifest"
+    inputs_unchanged || fail "Inputs changed during read"
+    printf '%s\n' "$context" > "$ready"
 fi
 if [[ $mode != read ]]; then
     valid_cache || fail "Missing or stale DDC/SVF. Run $0 all"
     [[ -s data/$TOP_MODULE.tcl ]] || fail "Missing constraints"
-    # Restart from the read-stage SVF for each compile, never append old optimizations.
-    cp -- "$svf" "$base.svf"
-    stage compile "$base.v" "$base.ddc" "$base.sdc" "${base}_post_dc.sdf" \
+    stage compile "${base}_post_compile.ddc" "${base}_post_compile.svf" "$base.v" "$base.ddc" "$base.sdc" "${base}_post_dc.sdf" \
         "$base.svf" rpts/{setup,hold,qor,check_timing_final}.rpt
+    summary=$(python3 -B scripts/qor_summary.py "$TOP_MODULE" --since "$cache/compile.start")
+    printf '%s\n' "$summary" | tee rpts/qor_summary.rpt
     echo "Build complete. Review timing, DRC and coverage in rpts/."
 fi

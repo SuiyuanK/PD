@@ -5,7 +5,7 @@
 主要工具包括 Synopsys Design Compiler、Formality、IC Compiler II（ICC2）、PrimeTime、StarRC，Siemens EDA（Mentor）Calibre，以及 Ansys/Apache RedHawk。
 
 > [!IMPORTANT]
-> 当前检出内容不能直接从 RTL 一路跑到签核。最近在 Linux 上验证了 [DC 全芯片综合](#dc-run) 和成品 DDC 回读。Formality、ICC2 和后续阶段尚未用这批输出串联验证。
+> 当前检出内容不能直接从 RTL 一路跑到签核。最近在 Linux 上验证了 [DC 全芯片综合](#dc-run) 和成品 DDC 回读。第四轮在虚拟机中检查了综合后 Formality 和 ICC2 网表导入，验证范围见各节。尚未完成布局布线及签核。
 
 ## 复用前先确认
 
@@ -27,8 +27,8 @@
 | 阶段或区域 | 当前配置 | 复用时的含义 |
 | --- | --- | --- |
 | `00_dc/` | `soc_pad_wrapper` | 默认从 `00_dc/` 相对路径 `../../LZR_ASIC` 读取 RTL，约束为 `data/soc_pad_wrapper.tcl`。 |
-| `01_fm_post_dc/` | `CNN` | 仍指向 `../../RTL`。先统一顶层、RTL 版本、库、网表和 SVF。 |
-| `02_pr/` | `soc_pad_wrapper` | ICC2 物理实现主流程示例；其导入网表及工艺输入需要按项目准备。 |
+| `01_fm_post_dc/` | `soc_pad_wrapper` | 与 DC 共用 RTL 清单处理，读取最终网表和 SVF。 |
+| `02_pr/` | `soc_pad_wrapper` | 默认读取 DC 输出目录中的网表和 SDC，物理库和工艺输入需另备。 |
 | `03_fm_post_pr/` | `conv` | 后 PR Formality 的独立配置，当前设计名、路径、压缩网表和 Tcl 变量存在需同步适配的项。 |
 | `eco/`、`04_pt/`、`05_pv/`、`06_power/` | 多以 `image_icb` 为例 | 后期 ECO/签核项目配置，不能自动消费 `02_pr/` 的 `soc_pad_wrapper` 输出。 |
 
@@ -101,13 +101,13 @@ PD/
 
 #### 首次运行
 
-在 PD 项目跑 DC 时，直接在 `00_dc/` 执行 `./run_dc.sh`，新结果留在原目录。每次启动新一轮前先确认没有在跑的 DC，将旧网表、报告、生成日志和其他上轮产物移到项目根目录 `tmp/` 下新建的唯一子目录。保留脚本、RTL、库、约束及 `logs/extract_error_warning.py`。使用 `compile` 或 `auto` 时，保留本轮要复用的未映射 DDC、原始 SVF 和校验清单。不要用 `clean.sh` 代替迁移。该迁移由运行者执行，脚本不会自动搬移旧结果。
+在 PD 项目跑 DC 时，直接在 `00_dc/` 执行 `./run_dc.sh`，新结果留在原目录。每次启动新一轮前先确认没有在跑的 DC，将旧网表、报告、生成日志和其他上轮产物移到项目根目录 `tmp/` 下新建的唯一子目录。保留脚本、RTL、库、约束及 `logs/extract_error_warning.py`。使用 `compile` 或 `auto` 时，保留本轮要复用的未映射 DDC、原始 SVF、`WORK/.rtl_ready` 和 `WORK/.cache/read.start`。`run_dc.sh` 自动迁移同阶段旧日志与摘要，其他产物需在启动前单独迁移。
 
-入口 [run_dc.sh](00_dc/run_dc.sh) 自动切换到 `00_dc/`，调用 [dc.tcl](00_dc/scripts/dc.tcl)。需要 Bash、`flock`、`sha256sum`、`dc_shell-xg-t` 和可用的 DC 许可证。运行前先检查以下三项。
+入口 [run_dc.sh](00_dc/run_dc.sh) 自动切换到 `00_dc/`，调用 [dc.tcl](00_dc/scripts/dc.tcl)。需要 Bash、`flock`、`dc_shell-xg-t` 和可用的 DC 许可证。运行前先检查以下三项。
 
 1. **RTL**。默认目录为 `../../LZR_ASIC`，相对于 `00_dc/` 解析。也可用环境变量 `rtlDir` 指定绝对路径。核对根目录的 `rtl_verilog.list`、`rtl_sverilog.list` 与 `rtl/`，检查遗漏、重复、仿真文件、编译顺序、宏和头文件搜索路径。清单中的 `rtl/...` 相对于 `$rtlDir`，源码中直接引用的 `config.h` 由 `$rtlDir/rtl` 提供。当前设计无需单独列出 UART 和 CPU 的 IP 子目录。当前顶层在 SystemVerilog 清单中。入口按清单内容自动选择语言，无需手动开关。
 2. **工艺库**。按 Tcl 的 `target_library` 和 `link_library` 准备 `data/lib/`。当前映射使用三种 VT 的标准单元库，存储器和 PAD 库用于链接。专有库需自行准备。
-3. **设计约束**。核对 [soc_pad_wrapper.tcl](00_dc/data/soc_pad_wrapper.tcl) 与 RTL。当前输入 100 MHz，系统二分频为 50 MHz，CPU 三分频约 33.33 MHz，高电平持续 10 ns。换设计时还要复核 PUF 层级检查、环振时钟、PAD、复位和 `dc.tcl` 中的专用单元替换。
+3. **设计约束**。核对 [soc_pad_wrapper.tcl](00_dc/data/soc_pad_wrapper.tcl) 与 RTL。当前输入 100 MHz，系统二分频为 50 MHz，CPU 三分频约 33.33 MHz，高电平持续 10 ns。换设计时还要复核 PUF 层级检查、环振时钟、PAD、复位和 `data/<顶层>_post.tcl` 中的专用单元替换。
 
 [历史约束](00_dc/data/ref/) 是早期学习时根据当时资料手工编写的示例，DC 不会自动加载。复用时按当前 RTL、接口规格和工艺库重新核对时钟、复位、I/O 延迟、驱动与负载、时序例外，缺少依据的数值应标注为暂定。实际使用的约束放在 `00_dc/data/<顶层>.tcl`。
 
@@ -115,6 +115,30 @@ PD/
 cd 00_dc
 ./run_dc.sh all
 ```
+
+#### DC 脚本结构
+
+只有五个综合阶段编号。`run_dc.sh` 负责配置和阶段选择，`dc.tcl` 在 read 和 compile 两个会话中分别加载 `00_setup.tcl`。read 执行 01，compile 执行 02 至 04。
+
+| 综合阶段 | 作用 |
+|---|---|
+| `scripts/00_setup.tcl` | 路径、SS 映射库与链接库、RTL 展开设置 |
+| `scripts/01_read_rtl.tcl` | analyze、elaborate、link、检查、输出未映射 DDC/SVF |
+| `scripts/02_compile.tcl` | FF 配对、高扇出模型、加载顶层约束、综合、Hold 修复和检查点 |
+| `scripts/03_reports.tcl` | 命名转换前的时序、面积、功耗、门控、VT 统计 |
+| `scripts/04_export.tcl` | 重命名、关闭 SVF、最终时钟和时序检查、导出网表与约束 |
+
+| 入口与辅助脚本 | 作用 |
+|---|---|
+| `scripts/dc.tcl` | 选择 read 或 compile 会话 |
+| `scripts/dc_runtime.sh` | 运行环境、锁、缓存和日志 |
+| `scripts/rtl_filelist.py` | 手动生成或检查 RTL 清单，运行入口不会自动重写清单 |
+| `scripts/rtl_inputs.sh` | 检测有效语言清单，与 FM 共用 |
+| `scripts/rtl_paths.tcl` | 解析 RTL 头文件目录，与 FM 共用 |
+| `data/<顶层>_post.tcl` | 按顶层选择可选后处理。本设计必须携带 `soc_pad_wrapper_post.tcl` 以执行 PUF 替换 |
+| `scripts/qor_summary.py` | 汇总综合报告，可手动对比两轮结果 |
+
+跨机器运行 FM 时，需同时携带 DC 的 `rtl_inputs.sh` 和 `rtl_paths.tcl`。
 
 #### 生成和核对 RTL 清单
 
@@ -133,7 +157,7 @@ python3 scripts/rtl_filelist.py --root ../../LZR_ASIC --check
 
 #### 配置与自动识别
 
-日常配置集中在 `run_dc.sh` 顶部的「用户配置区」，包括 RTL 根目录、顶层、核数、默认运行模式及优化选项。通过该入口启动 DC，脚本会在本次日志目录生成三份清单副本，去掉空行及以 `#` 或 `//` 开头的整行注释，保留有效条目的原始顺序。
+日常配置集中在 `run_dc.sh` 顶部的「用户配置区」，包括 RTL 根目录、顶层、核数、默认运行模式及优化选项。DC 直接读取 RTL 工程根目录下的清单，日志目录不保存清单副本。语言检测忽略空行和整行注释。源码清单使用 DC 支持的文件列表语法，建议每行一个相对路径。LZR_ASIC 工程根目录也可以直接执行 `python3 rtl_filelist.py --write`。
 
 缺失或清理后为空的语言清单会跳过。两份源码清单均无条目时，脚本在启动 DC 前报错。头文件目录单独判断，不调用 `analyze`。自动识别只依据清单，新增 RTL 后请先核对清单。
 
@@ -142,27 +166,59 @@ python3 scripts/rtl_filelist.py --root ../../LZR_ASIC --check
 | 命令 | 行为 |
 | --- | --- |
 | `./run_dc.sh all` | 强制重新读取 RTL，再启动独立 DC 会话综合。首次运行或需要完整计时时使用。 |
-| `./run_dc.sh read` | 只做 RTL 分析、展开、链接和设计检查，生成未映射 DDC、对应 SVF 和校验清单。 |
+| `./run_dc.sh read` | 只做 RTL 分析、展开、链接和设计检查，生成未映射 DDC、对应 SVF 和完成标记。 |
 | `./run_dc.sh compile` | 校验缓存后重新加载约束并综合。缓存缺失或不匹配时退出，适用于只调整约束的迭代。 |
 | `./run_dc.sh auto` 或 `./run_dc.sh` | 缓存有效时执行编译，否则完整重跑。 |
 
-缓存由 `outputs/<顶层>_unmapped.{ddc,svf,sha256}` 组成。脚本检查顶层、DC 入口路径与文件、`run_dc.sh`、`scripts/dc.tcl`、已有的清单、`rtl/` 和 `data/lib/` 下的文件，以及 DDC 和 SVF 本身。仅修改设计约束不会使缓存失效。直接编辑 `run_dc.sh` 的配置区也会触发重读。外部 include 文件、工具启动配置等可能未被覆盖，变更后用 `all`。
+读取前清空 `WORK/.rtl_ready`，成功并复查输入后才写入有效标记。复用时检查顶层、RTL 根目录、DC 路径、三份清单的存在状态、大小和修改时间。以 `WORK/.cache/read.start` 为基准检查 RTL 目录树、库目录树、DC 可执行文件及 `scripts/` 下 dc、00_setup、rtl_paths、01_read_rtl 四份 Tcl 和 rtl_inputs.sh 的修改时间，并确认未映射 DDC、SVF 非空且来自本轮读取。修改核数、综合开关或设计约束可复用缓存。
+
+旧版缓存首次需用 `all` 重建。保留时间戳的文件替换、外部头文件或启动环境变化可能漏判，此时手动运行 `all`。
+
+#### 比较两次综合
+
+在 `00_dc/` 执行下列命令，将 OLD 替换为实际迁移目录。按新值减旧值计算差值，顶层或时序角点不一致时拒绝比较。版本、功耗活动率、约束和并发负载仍需人工核对。
+
+```bash
+python3 -B scripts/qor_summary.py soc_pad_wrapper --compare ../tmp/OLD/rpts/qor_summary.rpt rpts/qor_summary.rpt
+```
 
 #### 如何判断本轮是否可交付
 
-- **运行状态**。查看 `logs/<时间戳>.<随机后缀>/` 下实际执行阶段的 `read.log`、`compile.log` 和 `times`。入口检查管道状态、错误行、阶段完成标记及部分关键产物的大小和更新时间。每个 DC 阶段结束后自动调用 [extract_error_warning.py](00_dc/logs/extract_error_warning.py)，在本轮目录生成 `read_err_war.log` 或 `compile_err_war.log`。先看 Fatal、Error 和各类 Warning 的次数，再按首例行号回查原日志。手动运行 `python3 logs/extract_error_warning.py 日志文件或目录` 可重新汇总，指定目录时递归处理。摘要不覆盖时序和设计规则报告。
+- **运行状态**。查看 `logs/read.log` 和 `logs/compile.log`，每阶段耗时写在日志末尾。阶段起始时间标记放在 `WORK/.cache/`。入口检查管道状态、错误行、阶段完成标记及部分关键产物的大小和更新时间。每个 DC 阶段结束后自动调用 [extract_error_warning.py](00_dc/logs/extract_error_warning.py)，在 `logs/` 生成 `read_err_war.log` 或 `compile_err_war.log`。先看 Fatal、Error 和各类 Warning 的次数，再按首例行号回查原日志。手动运行 `python3 logs/extract_error_warning.py 日志文件或目录` 可重新汇总，指定目录时递归处理。摘要不覆盖时序和设计规则报告。
+- **综合汇总**。compile 成功后自动生成 `rpts/qor_summary.rpt`，请核对日期。可在 `00_dc/` 执行 `python3 -B scripts/qor_summary.py soc_pad_wrapper` 复查同一轮报告。手动复查不检查时间戳。旧日志缺少分段耗时或 VT 统计时显示 N/A。主综合、增量 Hold 分别计时，compile 总耗时还包含读 DDC、报告和导出，不含 RTL 读取阶段。内存采用 DC 会话统计，未测系统峰值。
+- **统计口径**。最差 slack 取 setup/hold 明细，TNS 和违规路径数取 report_qor，TNS 以负值表示。电气违规按报告主条目计数，排除同一网络下的 PIN 明细。单元面积不含布线。VT 在 PUF 替换后按当前库的 `_12TH40`、`_12TR40`、`_12TL40` 后缀统计，占比只计算匹配的叶实例。功耗未导入实测活动率，仅供同条件对照。
 - **时序和覆盖**。在 `rpts/` 查看 `setup.rpt`、`hold.rpt`、`clock_final.rpt`、`check_timing_final.rpt` 和 `<顶层>.constraint.rpt`。前两份保留五位小数。核实未约束端点、环路断弧和电气违规，区分面积、功耗零目标与真实设计限制。
 - **面积和门控**。查看 `qor.rpt`、`area_hierarchy.rpt`、`clock_gating.rpt` 和 `<顶层>.power.rpt`。功耗比较应使用一致的活动率和库条件。
-- **交付物**。编译阶段先从未映射 SVF 复制出新的最终 SVF，再追加本轮优化记录。`outputs/` 生成同一顶层的 `.v`、`.ddc`、`.sdc`、`.svf` 和 `_post_dc.sdf`。Formality 使用最终 SVF 和对应网表。ICC2 的输入目录需另行核对。
+- **交付物**。编译阶段先从未映射 SVF 复制出新的最终 SVF，再追加本轮优化记录。`outputs/` 生成同一顶层的 `.v`、`.ddc`、`.sdc`、`.svf` 和 `_post_dc.sdf`。Formality 使用最终 SVF 和对应网表。ICC2 默认读取同目录的网表与 SDC。
 
 > [!WARNING]
-> 只有日志按次分目录。`WORK/`、`rpts/` 和 `outputs/` 会复用，单跑 `read` 后可能仍有上次的成品网表。[clean.sh](00_dc/clean.sh) 会从调用者当前目录删除 `outputs/`、`rpts/`、`WORK/`、`alib*`、`filename*`、`default.svf` 和 `command.log`，保留 `logs/`。运行前确认工作目录和待保留结果，综合期间不要清理。
+#### 清理 DC 产物
+
+[clean.sh](00_dc/clean.sh) 定位到脚本目录，和 `run_dc.sh` 共用 `WORK/.dc.lock`。每次实际迁移都在项目 `tmp/dc_clean.XXXXXXXX/` 下保留原相对路径。该目录随时可能被清空。确认下游 FM、ICC2 不再读取这些文件后再迁移。
+
+```bash
+# 在 00_dc/ 下执行
+./clean.sh --dry-run       # 预览常规清理
+./clean.sh                 # 迁移编译产物，保留读取缓存
+./clean.sh all --dry-run   # 预览完整清理
+./clean.sh all             # 同时迁移读取产物和库缓存
+```
+
+- 常规清理迁移 `outputs/` 下的网表、映射结果、检查点、约束与延迟文件，`rpts/*.rpt`、compile 日志和摘要、compile.start、default.svf、command.log、filenames.log。保留 `*_unmapped.ddc`、`*_unmapped.svf`、read 日志和摘要、WORK 读取缓存及 alib 库缓存。缓存有效时可接着运行 `./run_dc.sh compile`。
+- 完整清理额外迁移未映射 DDC/SVF、read 日志和摘要、WORK 内容（保留锁和空的 .cache 目录）及 `alib-数字` 目录。下次用 `./run_dc.sh all` 或 `auto` 重新读取。两种模式均保留日志提取脚本和设计输入。
+- 工具仅识别约定的产物路径。单独执行 read 不会清除旧网表。手动启动的 EDA 进程未必持有入口锁，操作前仍需检查。
 
 #### SS / FF 库配对与复核
 
+DC 统一使用 SS 标准单元库做逻辑映射，SRAM 和 IO 使用 SS 链接视图。FF 只通过 `set_min_library` 配对用于最小延迟分析，不列入映射候选。所有手工选单元和替换操作都必须限定到 SS 库并验证唯一匹配，禁止用跨角通配符选取替换目标。
+
 编译时在读入 DDC 前用 `set_min_library` 配对 10 组库。标准单元沿用 basic 模型，三种 VT 和 PAD 的最大延迟角为 SS 0.99 V、125 °C，最小延迟角为 FF 1.21 V、−40 °C。六份 SRAM 采用原 SS 0.90 V 和项目 PT 快角对应的 FF 1.21 V。当前网表没有这些 SRAM 实例，改用宏前须按供电规格重新选择角点。库放在 `00_dc/data/lib/`，不提交 Git。查看 `rpts/libraries.rpt` 及 setup、hold 报告的 Operating Conditions 确认生效。
 
-回读原 SS 单角综合的网表，保留原约束时，SS 最差 Setup 为 +0.00026 ns，FF 最差 Hold 为 −0.20206 ns。显式加入 FF 后尚未重新综合。旧设计全局最大电容约 0.01245 pF，低于 PBS4RN/PAD 自身的 3.824 pF。库最小总负载 9.824 pF，外加 6 pF 仅用于试算，实际需结合板级负载和接口时序重新约束。
+回读原 SS 单角综合的网表，保留原约束时，SS 最差 Setup 为 +0.00026 ns，FF 最差 Hold 为 −0.20206 ns。本轮取消了低于 PAD 自身电容的全局上限。PBS4RN/PAD 自身电容为 3.824 pF，库最小总负载为 9.824 pF。外加 6 pF 和输入转换时间 0.5 ns 均为教学假设，无实测板级数据。
+
+8 核重新综合耗时 78 分 44 秒（读取 18 分 18 秒，编译及导出 60 分 26 秒）。替换 55 个 PUF 寄存器后，SS 最差 Setup 为 +0.00011 ns（reg2out），FF 最差 Hold 为 −0.06793 ns（cpu_clk）。约束报告仍有 196 条 Hold、71 条最小电容违规及面积、漏电两项零目标违规。检查点和最终 DDC 均已回读链接，515 个时钟、0 个未映射单元，单元引用中未发现 FF 库。未做 Formality 等价验证或布线后签核。
+
+完成映射和可选 Hold 修复后，DC 在手工换单元前保存 `outputs/<顶层>_post_compile.ddc` 和同名 `.svf`。这对文件用于后处理故障排查。交付时使用最终网表和最终 SVF。
 
 #### 全芯片实测记录
 
@@ -193,25 +249,94 @@ python3 scripts/rtl_filelist.py --root ../../LZR_ASIC --check
 - 256 个时序环路需对照环振实例逐一核实。UART_RX、UART_TX 两个端点未约束最大延迟，外部 SRAM 延迟为临时预算。
 - 462 条最大电容违规和 191 条最小电容违规待处理。面积和漏电零目标各产生一条额外违规。生成网表仅表示综合完成。
 
+#### UART / USART 约束（上述基准之后更新）
+
+保留软件配置的 Normal、IrDA、T=0 和 T=1 模式。两个双向端口只有到接收同步器第一级数据脚的路径设为 false path，级间照常检查。当前 UART_RX 输入只到第一级，因此有意保留缺少输入延迟的 TIM-216。换 RTL 后需重新检查扇出。
+
+UART_TX 还有直接采样错误状态的路径，暂用相对 sys_clk 的 0 ns 输入延迟检查。两端口输出延迟按 max 10 ns、min 0 ns 估算。以上为教学假设，需结合对端响应窗口核实直接采样的安全性，不能据此认定协议时序通过。
+
+在独立 DC 分析会话加载设计和约束后，可调用 `uart_sclk_scenario 2 0`，参数为稳定的 fi_di_reg（2 至 255）及 mode_reg[3]（0 或 1）。假设 T=0 或 T=1 已启用时钟，周期为 (fi_di_reg + 1) × 20 ns，最快 60 ns。时钟定义在 UART_RX 的 PAD 数据输入脚。切换场景前执行 `remove_clock [get_clocks uart_sclk]`。默认综合不固定分频或极性，导出 SDC 不含这个可选时钟。
+
+#### 双角增量 Hold 对照实验
+
+本机 i5-13500HX，HT 关闭，DC X-2025.06-SP4。使用更新后的 UART 约束、SS 映射、FF 最小延迟分析。共享一次 RTL 展开（18 分 59 秒），校验两份 unmapped DDC/SVF 内容一致，在独立工作目录并发执行 compile，每组上限 8 核。两组主综合分别用时 51 分 52 秒和 51 分 55 秒。资源竞争会影响计时，未测同条件串行加速比。
+
+| 指标 | A 增量修复开启 | B 关闭 |
+|---|---:|---:|
+| compile 阶段 | 74 分 46 秒 | 57 分 02 秒 |
+| Setup 最差 slack (ns) | +0.00004 | +0.00028 |
+| Hold 最差 slack / TNS (ns) | -0.06793 / -1.09 | -0.22803 / -1337.97 |
+| Hold 违规路径 | 190 | 14077 |
+| 最小脉宽违规 | 0 | 108 |
+| 单元面积 | 2163021.24 | 2139211.47 |
+| 动态功耗估值 (mW) | 37.6355 | 36.5659 |
+| 漏电估值 (µW) | 163.9902 | 106.9277 |
+| LVT 实例数 | 4512 | 786 |
+
+保留 A 为默认，增量修复耗时 18 分 17 秒。两组未约束端点均为 0，仍有 256 个环振时序环路、125 条最大转换时间、1 条最大电容和 71 条最小电容违规。两组最大电容违规均位于 dcache/n57120。比较时按网络去除 PIN 明细，PUF 最小脉宽单列。B 仅用于实验。复用缓存时注意清单路径的相对与绝对写法必须一致。
+
+#### 门控与多阈值单元复核（3.5、3.6）
+
+上表 A、B 都使用旧高扇出参数 60 / 0.01 pF，字母仅表示 Hold 修复开关。两组均开启门控，不能从这组对照推算门控本身节省的功耗。
+
+- 两份网表各有 12,883 个 `CLKLANQV0_12TH40`。DC 报告门控寄存器 218,603 / 224,801（97.24%）。报告提示未识别原有门控（PWR-947），此处按工具插入的门控统计。
+- 仅统计数据阵列 mem_reg 的门控实例，DCache 有 8,192 个，ICache 有 2,048 个，共占全芯片门控的 79.5%。展开日志指向 `rtl/ip/ram_wrap/cache_sram.v`。两边均有 8 个 256×32 位 bank，DCache 支持按字节写，ICache 四个写使能相同。保留当前寄存器实现时，不宜单为减少门控数量而提高全局门控位宽门槛。
+- A / B 的 HVT、RVT、LVT 实例数分别为 476803 / 470421、1522 / 1268、4512 / 786。LVT 净增 3726 个，其中 `BUFV2RD_12TL40` 从 0 增至 3317 个。HVT 延迟单元 `DEL4V0_12TH40` 从 0 增至 4804 个。实例数不能直接换算为漏电贡献。
+- A 比 B 的漏电估值高 57.06 µW，其中组合逻辑增加 55.35 µW。A 的 clock_network 组占总功耗 59.84%，含寄存器时钟脚内部功耗。报告提示部分时序单元输出未标注活动率（PWR-415），此数据仅用于同条件估算，不能当作 CTS 后的时钟树功耗。
+
+#### 高扇出模型与 Hold 缓冲器对照（3.7～3.9）
+
+旧 A 网表固定不变时，阈值 1000（仍用 0.01 pF）和 0 均使 dcache/n57120 使用库引脚负载，125 条最大转换和 1 条最大电容违规消失。该网只有 127 个负载，不能据此判断更高扇出网络的模型精度。
+
+2026-12-25 重新展开 RTL（1477 秒），两组共享经比对的 unmapped DDC/SVF，各 8 核并行。均使用 1000 / 0.0015 pF，SS 映射、FF 最小延迟、门控和增量 Hold。仅对照组在主综合结束后对 SS LVT 库的 BUFV2RD_12TL40 设置 set_dont_use。下表与上轮关闭 Hold 的 B 组分开。
+
+| 指标 | 本轮正式组 | 本轮禁用单一缓冲器 |
+|---|---:|---:|
+| 主综合 / Hold / compile 总秒数 | 3990 / 3610 / 7929 | 3989 / 3797 / 8075 |
+| Setup 最差 slack (ns) | +0.00053 | +0.00076 |
+| Hold 最差 slack / TNS (ns) | -0.14658 / -14.04 | -0.14658 / -14.05 |
+| CPU / SYS Hold 违规路径 | 129 / 172 | 112 / 171 |
+| 总单元面积 | 2159053.90 | 2159186.05 |
+| 动态功耗估值 (mW) | 37.5135 | 37.5364 |
+| 漏电估值 (µW) | 184.1188 | 186.4329 |
+| LVT 总数 | 4433 | 6070 |
+| LVT BUFV2RD / BUFV1RD | 3227 / 0 | 0 / 4851 |
+
+两份最终 DDC 分别回读并 link，均有 515 个时钟、0 个未映射单元、0 个未约束端点。复核最差 slack 和违规数一致。仍需关注 256 个时序环路及 UART_RX 的 TIM-216。两组均无最大电容和最小脉宽违规，最小电容违规 71 条，最大转换违规 126 条。重映射后最差转换超限 0.12461 ns，分布已超出 DCache。最差 Hold 位于 sys_clk 的 integrity_checker 写地址寄存器到 u_tag_store 缓存寄存器。
+
+保留正式组设置，暂不加入缓冲器禁用规则。限制单一型号后漏电估值上升约 1.26%，最差 Hold 未改善。新模型相比旧 A 的最大转换超限减轻，但 Hold 与漏电退步。两轮运行耗时受资源竞争影响。后续结合布局寄生和真实活动率复核，不能据此宣称时序收敛或功耗达标。
+
 ### 2. 综合后形式等价验证（Formality）
 
-入口：`01_fm_post_dc/run_fm.sh` 与 `scripts/run_fm.tcl`。
+运行前确认最终网表与 SVF 来自同一轮成功综合，RTL 和清单与展开时一致。使用 `01_fm_post_dc/data/lib` 的 TT 逻辑视图。入口依赖 Bash、flock、Python 3 和已授权的 fm_shell。预检只需 Bash、基础命令和 tclsh，检查清单、包含目录、库文件、网表和 SVF 的存在性。
 
 ```bash
 cd 01_fm_post_dc
+./run_fm.sh --check
 ./run_fm.sh
 ```
 
-**先调整配置再执行上面的命令。** [run_fm.sh](01_fm_post_dc/run_fm.sh) 仍使用 `CNN` 和 `../../RTL`，网表和 SVF 均取自 `../00_dc/outputs`。对当前设计需改为 `soc_pad_wrapper` 并对齐 RTL 清单、宏、库和本轮最终 SVF。若 DC 在独立目录运行，还需同步修改两个输入目录。
+可通过 `TOP_MODULE`、`rtlDir`、`DC_OUTPUTS` 指定顶层、RTL 工程和成套输出目录，路径相对于阶段目录。旧 FM 工作目录与日志移到 `../tmp/fm.*`。查看 `log/fm.log` 和 `log/fm_err_war.log`，核对 SVF guidance、未匹配点、失败点和中止点。仅有工具退出码 0 不足以通过。入口同时要求 verify 成功标记和无错误日志。
 
-该包装器会清理旧日志、重建临时工作目录。验收时检查 Formality 最终 `verify` 结论与完整日志，不要只看 Shell 返回状态。
+#### 第四轮全芯片交接验证
+
+本机 DC X-2025.06-SP4，虚拟机 Formality U-2022.12-SP1，顶层 `soc_pad_wrapper`。保留第三轮正式输出，从配套的 post_compile DDC 和 SVF 回放换单元、报告和导出，未重跑全量综合。回放替换 24 个 PUF 寄存器。Verilog 和 SDF 除日期外逐字节一致，SDC 的 4,833 条命令及出现次数相同，顺序有变化，不能仅凭此断定约束生效情况完全相同。
+
+| 输入 | 等价比较 | FM 日志 | 入口结果 |
+|---|---|---|---|
+| 第三轮原始网表和 SVF | 224,987 通过，0 失败 | 3 错误，14 警告 | 失败 |
+| 第四轮回放网表和 SVF | 224,987 通过，0 失败 | 0 错误，14 警告 | 通过，4,093 秒 |
+
+原始 SVF 在写网表时记录的 `guide_file_info` 触发 CMD-007。现于最后一次 change_names 后、写出网表前关闭 SVF。若仍用第三轮输出，原错误会重现。跨目录验证请用 `DC_OUTPUTS` 指向配对的回放产物。
+
+回放版有 12,883 条门控实例 hier_map 和 1 条 ununiquify 被拒绝。两组均有 290 个 RTL DFF 和 12,883 个实现侧门控锁存器未直接匹配。等价结论限于 synopsys_auto_setup 的处理规则，包括反向门控处理、未驱动信号按综合处理及不直接验证未驱动输出。检查 FM-140 的 DesignWare 路径、库电源模型，以及 FMR_ELAB-147 提示的 `div.v:82`、`btb.v:191`、`secure_boot_checker.v:116` 三处数组下标风险。等价通过不能排除 RTL 仿真差异。
 
 ### 3. ICC2 物理实现（PR）
 
 `02_pr/scripts/` 的编号脚本表示正常依赖顺序：
 
 ```text
-01_import_netlist.tcl   导入网表、约束并创建初始 NDM 数据库
+01_import_netlist.tcl   导入网表、链接并保存初始 NDM 数据库
 02_floorplan.tcl        布局规划（Floorplan）
 03_power_routing.tcl    电源网络（Power Routing）
 04_place_opt.tcl        布局优化（Placement Optimization）
@@ -222,7 +347,9 @@ cd 01_fm_post_dc
 09_chipfinish.tcl       Chip Finish 与交付物输出
 ```
 
-`00_common_design_settings.tcl` 是由编号阶段 source 的共享配置，不是独立入口。`01_import_netlist.tcl` 使用共享配置中的网表路径。[共享配置](02_pr/scripts/00_common_design_settings.tcl) 指向 `02_pr/data/soc_pad_wrapper.v` 和 `02_pr/data/soc_pad_wrapper.sdc`，不会自动跟随 DC 输出更新。导入前核对两份文件的版本，并审查 DC 的理想网络与复位约束。
+[共享配置](02_pr/scripts/00_common_design_settings.tcl) 默认从 `../00_dc/outputs` 读取同名 .v 和 .sdc。可以用 `DC_OUTPUTS` 整组切换目录。第 01 步检查工艺、RC、网表、SDC 与 NDM 路径，遇到已有目标库会停止。若技术文件为 CRLF，读取时在项目 tmp 下生成 LF 副本，保留原文件。没有 SRAM 电源脚时打印提示，预期有宏时需核对映射。第 02 步起通过场景脚本加载 SDC，导入网表成功不代表 SDC 已生效。检查理想网络、复位、时钟和场景设置后再推进。
+
+第四轮在 CentOS 7.9 虚拟机用 ICC2 T-2022.03 导入第三轮正式网表，完成链接和初始库保存。独立加载 Setup 和 Hold 场景后各读到 515 个时钟。日志仍提示两场景在同一模式重复定义时钟（UIC-034）、层次引脚约束（UIC-018）及忽略 set_max_fanout（CSTR-011）。进入 Floorplan 前需检查场景是否应共用一次 SDC 加载，以及约束作用对象和实际生效情况。此测试未执行布局规划或布线。
 
 #### PR 的状态门控与迭代
 
@@ -230,6 +357,7 @@ cd 01_fm_post_dc
 
 ```bash
 cd 02_pr
+PR_CHECK_ONLY=1 tclsh scripts/01_import_netlist.tcl
 icc2_shell -f scripts/01_import_netlist.tcl
 ```
 

@@ -17,7 +17,9 @@ Tcl/Shell 驱动的数字 IC 后端参考流程（DC / Formality / ICC2 / PrimeT
 
 ## 命令
 
-在 PD 项目跑 DC 时，直接在 `00_dc/` 执行 `./run_dc.sh`，新结果留在原目录。每次启动新一轮前先确认没有在跑的 DC，将旧网表、报告、生成日志和其他上轮产物移到项目根目录 `tmp/` 下新建的唯一子目录。保留脚本、RTL、库、约束及 `logs/extract_error_warning.py`。使用 `compile` 或 `auto` 时，保留本轮要复用的未映射 DDC、原始 SVF 和校验清单。不要用 `clean.sh` 代替迁移。
+DC 统一使用 SS 标准单元库做逻辑映射，SRAM 和 IO 使用 SS 链接视图。FF 只通过 `set_min_library` 配对用于最小延迟分析，不列入映射候选。所有手工选单元和替换操作都必须限定到 SS 库并验证唯一匹配，禁止用跨角通配符选取替换目标。
+
+在 PD 项目跑 DC 时，直接在 `00_dc/` 执行 `./run_dc.sh`，新结果留在原目录。每次启动新一轮前先确认没有在跑的 DC，将旧网表、报告、生成日志和其他上轮产物移到项目根目录 `tmp/` 下新建的唯一子目录。保留脚本、RTL、库、约束及 `logs/extract_error_warning.py`。使用 `compile` 或 `auto` 时，保留本轮要复用的未映射 DDC、原始 SVF、`WORK/.rtl_ready` 和 `WORK/.cache/read.start`。不要用 `clean.sh` 代替迁移。
 
 ```bash
 cd 00_dc && ./run_dc.sh                       # dc_shell-xg-t；开关在 run_dc.sh 的 export 里，Tcl 用 getenv 读取

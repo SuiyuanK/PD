@@ -2,15 +2,15 @@
 set design              "soc_pad_wrapper"
 
 ### gate level netlist files
-set import_netlist      ""
-lappend import_netlist  "data/${design}.v"
+set dc_outputs "../00_dc/outputs"
+if {[info exists ::env(DC_OUTPUTS)]} {set dc_outputs $::env(DC_OUTPUTS)}
+set import_netlist [file join $dc_outputs $design.v]
 
 ### scandef
 set scandef_file        ""
 
 ### sdc files
-set import_sdc          ""
-lappend import_sdc      "data/${design}.sdc"
+set import_sdc [file join $dc_outputs $design.sdc]
 
 ### upf files
 set golden_upf          ""

@@ -92,14 +92,14 @@ set data_inputs [remove_from_collection $input_ports [get_ports "$Clk_list"]]
 set data_inputs [remove_from_collection $data_inputs [get_ports "$Rst_list"]]
 set output_ports [all_outputs]
 
-set MAX_LOAD	[load_of scc40nll_vhsc40_hvt_ss_v0p99_125c_basic/NAND2BV4_12TH40/A1]
-
+# 教学假设，非板级规格。PBS4RN/PAD 自身 3.824 pF，库最小总负载 9.824 pF。
+# 外接负载取模型下限，数据输入用固定转换时间，避免把片内 PAD 当作板外驱动。
+set io_load_pf 6.0
+set io_input_slew_ns 0.5
 set_max_fanout 10 $input_ports
-set_max_capacitance [expr $MAX_LOAD*15] [get_designs *]
-set_load [expr $MAX_LOAD*15] [all_outputs]
-
-# 输入PAD
-set_driving_cell -lib_cell PISRN $data_inputs
+set_load $io_load_pf $output_ports
+set_input_transition $io_input_slew_ns $data_inputs
+puts "Teaching assumptions: external load $io_load_pf pF, input transition $io_input_slew_ns ns"
 
 #****************************************************
 
@@ -113,7 +113,42 @@ group_path -name in2out -from $data_inputs -to [all_outputs]
 #****************************************************
 
 
-# Provisional external SRAM budget only. UART is asynchronous.
+# UART / USART: retain software mode selection and both pad directions.
+proc uart_pin {pattern pins} {
+    set cells [get_cells -hierarchical -filter "full_name =~ *uart0*regs*$pattern"]
+    if {[sizeof_collection $cells] != 1} {error "Expected one UART cell for $pattern"}
+    set p [get_pins -of_objects $cells -filter $pins]
+    if {[sizeof_collection $p] != 1} {error "Expected one UART pin for $pattern"}
+    return $p
+}
+set uart_ports [get_ports {UART_RX UART_TX}]
+if {[sizeof_collection $uart_ports] != 2} {error "Missing UART pads"}
+set uart_first [uart_pin {sync_flops*flop_0_reg*} {name == next_state || name == D}]
+set_false_path -from $uart_ports -to $uart_first
+
+# Teaching budgets (ns). Zero-offset reference for TX error sampling only
+# after the exception above. This does not establish CDC safety.
+set_input_delay -clock sys_clk 0.0 [get_ports UART_TX]
+set_output_delay -clock sys_clk -max 10.0 $uart_ports
+set_output_delay -clock sys_clk -min 0.0 $uart_ports
+
+# Optional standalone steady-state USART analysis, e.g. uart_sclk_scenario 2 0.
+# N = fi_di_reg, invert = mode_reg[3]. Count runs from 0 through N.
+proc uart_sclk_scenario {n invert} {
+    if {![string is integer -strict $n] || $n < 2 || $n > 255 || $invert ni {0 1}} {
+        error "Expected fi_di_reg 2..255 and polarity 0 or 1"
+    }
+    set ck [uart_pin sclk_reg_reg {name == clocked_on || name == CK}]
+    set rise [expr {2*($n/2)+1}]
+    set edges [list $rise [expr {2*$n+1}] [expr {$rise+2*($n+1)}]]
+    set opts {}
+    if {$invert} {lappend opts -invert}
+    set pad_i [get_pins -hierarchical -filter "full_name =~ *u_pad_uart_rx*gen_syn*u_pad/I"]
+    if {[sizeof_collection $pad_i] != 1} {error "Expected one UART_RX pad data input"}
+    create_generated_clock -name uart_sclk -source $ck -edges $edges {*}$opts $pad_i
+}
+
+# Provisional external SRAM budget.
 # Replace with board and SRAM timing before signoff.
 set ram_data [get_ports {base_ram_data[*] ext_ram_data[*]}]
 set ram_outputs [get_ports {base_ram_* ext_ram_*}]
