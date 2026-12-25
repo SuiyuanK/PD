@@ -10,11 +10,20 @@
 # eco/*
 doc/PPT/*
 
+.vscode/settings.json
 
+00_dc/data/lib/*.db
+00_dc/WORK/*
+00_dc/command.log
+00_dc/default.svf
+00_dc/alib-52/*
+00_dc/rpts/*
+00_dc/outputs/*
+00_dc/logs/*.log
 
 01_fm_post_dc/data/lib/*.db
-00_dc/data/lib/*.db
-.vscode/*
+01_fm_post_dc/log/*.log
+
 
 02_pr/data/layout_files/*.gds2
 02_pr/data/layout_files/*.gds
@@ -50,3 +59,6 @@ others/scripts/lib/ndm_mcmm/1P7M_1TM_ALPA2.io/*.ndm
 
 tmp/*
 40NM/*
+
+
+
