@@ -347,6 +347,13 @@ cd 01_fm_post_dc
 09_chipfinish.tcl       Chip Finish 与交付物输出
 ```
 
+在 `02_pr/` 下运行 [prepare_sdc.py](02_pr/scripts/prepare_sdc.py) 预处理约束。默认注释顶层的 `set_max_area`、`set_max_fanout`、`set_case_analysis` 和 `set_ideal_network`，保留时钟定义及 `set_false_path`。有 DFT 扫描或其他模式选择时，先用 `--keep-case-analysis` 保留模式常量再分场景核对。若需沿用理想网络，追加 `--keep-ideal-network` 并确认后续解除约束的阶段。生成副本后，ICC2 仍使用原来的输入路径，需显式选择副本才会生效。
+
+```bash
+python3 scripts/prepare_sdc.py --dry-run  # 预览，不写文件
+python3 scripts/prepare_sdc.py --write    # 生成 data/soc_pad_wrapper.pr.sdc
+```
+
 [共享配置](02_pr/scripts/00_common_design_settings.tcl) 默认从 `../00_dc/outputs` 读取同名 .v 和 .sdc。可以用 `DC_OUTPUTS` 整组切换目录。第 01 步检查工艺、RC、网表、SDC 与 NDM 路径，遇到已有目标库会停止。若技术文件为 CRLF，读取时在项目 tmp 下生成 LF 副本，保留原文件。没有 SRAM 电源脚时打印提示，预期有宏时需核对映射。第 02 步起通过场景脚本加载 SDC，导入网表成功不代表 SDC 已生效。检查理想网络、复位、时钟和场景设置后再推进。
 
 第四轮在 CentOS 7.9 虚拟机用 ICC2 T-2022.03 导入第三轮正式网表，完成链接和初始库保存。独立加载 Setup 和 Hold 场景后各读到 515 个时钟。日志仍提示两场景在同一模式重复定义时钟（UIC-034）、层次引脚约束（UIC-018）及忽略 set_max_fanout（CSTR-011）。进入 Floorplan 前需检查场景是否应共用一次 SDC 加载，以及约束作用对象和实际生效情况。此测试未执行布局规划或布线。

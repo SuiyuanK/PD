@@ -33,6 +33,7 @@ doc/PPT/*
 02_pr/data/techfile/milkyway/*
 02_pr/data/techfile/lef/*
 02_pr/data/techfile/synopsys_tluplus/*
+02_pr/nlib/*.nlib/*
 
 03_fm_post_pr/data/lib/*.db
 03_fm_post_pr/data/verilog/*.v
