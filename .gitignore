@@ -37,6 +37,11 @@ doc/PPT/*
 
 03_fm_post_pr/data/lib/*.db
 03_fm_post_pr/data/verilog/*.v
+03_fm_post_pr/log/*.log
+03_fm_post_pr/log/.fm.lock
+03_fm_post_pr/FM_INFO/
+03_fm_post_pr/formality_svf/
+03_fm_post_pr/formality.log
 
 
 04_pt/data/techfile/lef/*

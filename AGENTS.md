@@ -4,7 +4,7 @@
 
 Tcl/Shell 驱动的数字 IC 后端参考流程（DC / Formality / ICC2 / PrimeTime / StarRC / Calibre / RedHawk）。**不是软件工程**：根目录没有 build、lint、CI 或测试命令，验证方式是运行最小受影响阶段并检查工具日志与产物。
 
-检出内容**不能端到端跑通**：各阶段属于不同项目（`00_dc`、`01_fm_post_dc` = `CNN`；`02_pr` = `soc_pad_wrapper`；`03_fm_post_pr` = `conv`；`eco`、`04_pt`、`05_pv`、`06_power` = `image_icb`）。跨阶段前先统一顶层模块、网表/SDC/SVF/DEF/GDS/SPEF 文件名、库、角点和上下游路径。绝对路径和设计名都是配置，不是默认值。
+检出内容**不能端到端跑通**：各阶段属于不同项目（`00_dc` 至 `03_fm_post_pr` 默认 `soc_pad_wrapper`；`eco`、`04_pt`、`05_pv`、`06_power` = `image_icb`）。跨阶段前先统一顶层模块、网表/SDC/SVF/DEF/GDS/SPEF 文件名、库、角点和上下游路径。绝对路径和设计名都是配置，不是默认值。
 
 流程细节以 [README.md](README.md) 为准。一般学习笔记与脚本冲突时以脚本为准。
 
@@ -47,12 +47,12 @@ cd 06_power/apldi/hvt && sh apldi.cmd         # apldi / aplmerge，产物在 06_
 cd 06_power/ele_static_power && redhawk -f run_static_power.tcl
 ```
 
-日志排错：DC 的 read、compile 不论成功或失败，都应使用 `00_dc/logs/extract_error_warning.py` 提取诊断。入口会自动调用，运行后核对本轮 `*_err_war.log` 和原日志，向用户提供摘要路径与重点警告。若中断未生成，手动传入本轮日志补提取。两个 FM 阶段沿用各自 log 目录下的同名脚本。
+日志排错：DC 的 read、compile 不论成功或失败，都应使用 `00_dc/logs/extract_error_warning.py` 提取诊断。入口会自动调用，运行后核对本轮 `*_err_war.log` 和原日志，向用户提供摘要路径与重点警告。若中断未生成，手动传入本轮日志补提取。两个 FM 入口共用 DC 的提取脚本，摘要写入各阶段的 `log/`。
 
 ## 阶段陷阱
 
 - **ICC2（`02_pr`）**：`01`…`09` 是依赖顺序，不是批处理。每步 `copy_lib` 上一阶段 `nlib/${design}_NN_*.nlib` 后再改，不能跳步或空会话直跑。`00_common_design_settings.tcl` 是共享 source，不是入口。`02_floorplan`/`03_power_routing` 需要反复迭代。每个阶段先 `file delete -force` 同名 NDM/报告目录；`09_chipfinish.tcl` 删除并重建 `outputs/`。`scripts/teacher/` 是参考材料，不要与主流程混用。用 `02_pr/scripts/prepare_sdc.py` 预览 DC 约束适配，`--write` 写出独立 PR 副本。默认注释 `set_max_area`、`set_max_fanout`、`set_case_analysis` 和 `set_ideal_network`。需保留理想网络时用 `--keep-ideal-network`。有 DFT 或其他模式选择时用 `--keep-case-analysis` 保留并逐项核对。使用副本前核对场景实际加载路径。
-- **`03_fm_post_pr` 是已知阻断项**：`TOP_MODULE=conv` 与 PR 的 `soc_pad_wrapper` 不符；`post_pr_Dir` 指向 `../02_pr/data`，而 Chip Finish 写 `../02_pr/outputs`；PR 输出是 `.v.gz` 需改读法；`run_fm.tcl` 定义 `TOPDIR` 却使用未定义的 `${topDir}`。要一起修，不要只改一处。
+- **PR 后 FM** 在 `03_fm_post_pr/` 先执行 `./run_fm.sh --check`，核对 DC 网表与 PR 导入版本一致后执行 `./run_fm.sh`。实现侧使用 Chip Finish 的 `outputs/<顶层>.v.gz`。检查本轮日志、黑盒、匹配统计和 verify 结论。
 - **StarRC/PT**：`run_starrc.sh` 返回 ≠ 提取完成，等全部后台任务并检查 `*_err_war`/`short.sum`/`open.sum`/`mf_sta*.sum` 与 11 份 SPEF。`run_pt.sh` 顺序跑 20 个角点，无 fail-fast、无汇总，单角点重跑才是常规做法。`04_pt/sta/clear.sh` 会删除每个角点目录里除 `run_pt.tcl` 外的所有文件。
 - **当前 PT/StarRC 消费的是 `eco/` 的 `image_icb` 输出**（`eco/outputs/*.v.gz`、`eco/nlib/*.nlib`、`04_pt/starrc/*/*.cmd`），不是 `02_pr` 的 `soc_pad_wrapper`。
 - **PV（`05_pv`）**：ICW 合并、Calibre 合并、DRC、LVS、Dummy 各自独立，不自动串联。`run_icw.csh` 无 shebang，且先删 `../data/pr_outputs` 再复制 `02_pr/outputs`；`merge.tcl`、`drc.cmd`/`ant.cmd` 内有 `/mnt/hgfs/...`、`/home/master/Desktop/04_pv/...` 等机器路径和旧 `04_pv` 目录名；`merge_dummy.tcl` 只合并外部生成的 `Dummy.gds`。
@@ -62,8 +62,9 @@ cd 06_power/ele_static_power && redhawk -f run_static_power.tcl
 
 ## 修改与提交
 
+- **保留原作者注释**。修改、重构或拆分脚本时，只要原注释没有错误，就保留原文，包括设计依据、参数解释、排错经验和已注释的备选命令，供后续维护者和 Agent 查阅。代码迁移时将相关注释一并移到对应位置。旧设计或特定工具版本的说明可补注适用范围。存疑时先核实，确认有误后优先就地纠正并说明依据。提交前检查差异，避免误删注释。
 - 改设计名、输出名、角点、库或目录后，全仓库搜索下游消费者（Formality、ICC2、StarRC/PT、PV、ECO、RedHawk 的 `.gsr`/`.cmd`/`.smc`）。
-- 会删除/重建本地目录的脚本：`00_dc/clean.sh`、两个 `run_fm.sh`、编号 ICC2/ECO 阶段、PV 合并脚本。执行前确认待保留结果。
+- 会删除/重建本地目录的脚本：`00_dc/clean.sh`、编号 ICC2/ECO 阶段、PV 合并脚本。执行前确认待保留结果。
 - 不提交 PDK、`.db`、LEF/tech 文件、NDM、GDS/OASIS、提取数据库和大网表；`.gitignore` 已覆盖大部分路径（`eco/data/lef/` 里 13 个 LEF 是历史遗留，不要照此新增）。提交前看 `git status`，生成物噪声要区分。
 - 单分支 `main` 直接提交，日志沿用中文 `feat:`/`fix:`/`chore:` 风格。
 - shell 返回 0、`tee` 成功、日志文件存在都不能证明跑通；必须看工具真实退出状态、完整日志中的 error/unresolved、以及预期产物能否被下游读取。

@@ -29,7 +29,7 @@
 | `00_dc/` | `soc_pad_wrapper` | 默认从 `00_dc/` 相对路径 `../../LZR_ASIC` 读取 RTL，约束为 `data/soc_pad_wrapper.tcl`。 |
 | `01_fm_post_dc/` | `soc_pad_wrapper` | 与 DC 共用 RTL 清单处理，读取最终网表和 SVF。 |
 | `02_pr/` | `soc_pad_wrapper` | 默认读取 DC 输出目录中的网表和 SDC，物理库和工艺输入需另备。 |
-| `03_fm_post_pr/` | `conv` | 后 PR Formality 的独立配置，当前设计名、路径、压缩网表和 Tcl 变量存在需同步适配的项。 |
+| `03_fm_post_pr/` | `soc_pad_wrapper` | 比较 DC 逻辑网表与 Chip Finish 导出的压缩逻辑网表。 |
 | `eco/`、`04_pt/`、`05_pv/`、`06_power/` | 多以 `image_icb` 为例 | 后期 ECO/签核项目配置，不能自动消费 `02_pr/` 的 `soc_pad_wrapper` 输出。 |
 
 下图表示阶段之间需要传递的数据。即使两个阶段的顶层同名，也要检查它们是否使用同一版网表和约束。
@@ -379,22 +379,17 @@ icc2_shell -f scripts/01_import_netlist.tcl
 
 ### 4. PR 后形式等价验证（Formality）
 
-入口文件存在：
+先确认 DC 网表与 ICC2 导入版本一致，且 Chip Finish 已成功导出本轮逻辑网表。两侧共用 `03_fm_post_pr/data/lib/` 的 10 份 TT 库。默认顶层为 `soc_pad_wrapper`，可在入口配置区或环境变量中指定 `TOP_MODULE`、`DC_OUTPUTS` 和 `PR_OUTPUTS`。
 
 ```bash
 cd 03_fm_post_pr
-./run_fm.sh
+./run_fm.sh --check   # Bash、tclsh、gzip，检查文件及压缩流，无需 FM
+./run_fm.sh           # 还需 flock、Python 3 及带许可证的 fm_shell
 ```
 
-但当前配置是运行前阻断项，而非可直接执行的连续入口。适配时应一起核对：
+参考侧读 `../00_dc/outputs/<顶层>.v`。实现侧只解压 `../02_pr/outputs/<顶层>.v.gz` 到本轮 `tmp/fm_post_pr.*/`，不使用 `.pg.v.gz`、LVS 网表或 RTL 到 DC 的 SVF。预检不验证库内容、顶层、网表版本或等价性。
 
-- `TOP_MODULE=conv` 与当前 PR 默认 `soc_pad_wrapper` 不一致；
-- `post_pr_Dir` 指向 `../02_pr/data`，而 PR Chip Finish 写入 `../02_pr/outputs`；
-- PR 输出使用压缩 `.v.gz` 网表，读取规则需相应调整；
-- `scripts/run_fm.tcl` 定义 `TOPDIR`，但后续使用 `${topDir}`；
-- DC 输出设计名、PR 设计名、库和黑盒策略必须统一。
-
-完成上述适配后，再检查 Formality 的匹配、未解析模块和最终等价结果。该包装器同样会重建日志与临时工作目录。
+正式运行前将上轮 FM 工作目录和指定日志移至本轮临时目录的 `previous/`。查看 `log/fm.log` 和 `log/fm_err_war.log`，核对链接、黑盒、未匹配、中止和失败比较点。入口要求工具和日志管道正常退出、日志无 Fatal/Error 且本轮出现独立的 `FM_VERIFY_PASS` 行。缺少逻辑模型时先查明原因，避免用自动黑盒掩盖问题。
 
 ### 5. 寄生参数提取与 STA
 
