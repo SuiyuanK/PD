@@ -25,6 +25,7 @@ doc/PPT/*
 01_fm_post_dc/log/*.log
 
 
+02_pr/data/*.pr.sdc
 02_pr/data/layout_files/*.gds2
 02_pr/data/layout_files/*.gds
 02_pr/data/lef/sram/*.lef
@@ -34,6 +35,13 @@ doc/PPT/*
 02_pr/data/techfile/lef/*
 02_pr/data/techfile/synopsys_tluplus/*
 02_pr/nlib/*.nlib/*
+02_pr/rpts/power_routing/
+02_pr/rpts/place_opt/
+02_pr/icc2_command.log
+02_pr/icc2_output.txt
+02_pr/Synopsys_stack_trace_*.txt
+02_pr/default-*.svf
+/var/cache/fontconfig/
 
 03_fm_post_pr/data/lib/*.db
 03_fm_post_pr/data/verilog/*.v

@@ -1,8 +1,6 @@
 ### load setting
-source scripts/00_common_design_settings.tcl
-
 ### initialize setting
-source scripts/initialization_settings.tcl
+# 由编号阶段入口加载公共配置并初始化一次，避免重复执行 PG 和工艺设置。
 
 #-------------------------------------------
 # Scenario Stup
@@ -12,19 +10,28 @@ source scripts/initialization_settings.tcl
 # corner = lib_corner(PVT) + rc_coner(rc_variation + temp)
 # mode_libcorner_rcconer
 
+# 需先加载 scenario_setup.tcl。两个角共用 func 模式，时钟、例外及路径组只定义一次。
+# 由 ICC2 导出同一份约束中的场景和角点数据，排除 SS 电压及工艺条件。
+# 若以后各角采用不同的 IO 预算或降额，应改用对应角的专用约束。
+current_scenario $setup_scenario
+file mkdir ../tmp
+set shared_sdc [file join ../tmp "pr_scenario_[pid]_[clock clicks].sdc"]
+write_sdc -scenario $setup_scenario -nosplit -exclude {clock clock_group exception path_group case_analysis ideal_network pvt pvt_dynamic} -output $shared_sdc
+
 create_corner ff1p21vm40c_cmin
-create_scenario -mode func -corner ff1p21vm40c_cmin -name func_ff1p21vm40c_cmin
+create_scenario -mode func -corner ff1p21vm40c_cmin -name $hold_scenario
 
 current_mode func
 current_corner ff1p21vm40c_cmin
-current_scenario func_ff1p21vm40c_cmin
+current_scenario $hold_scenario
 
 ### rc tech
 # name 
 read_parasitic_tech -tlup $icc2rc_tech(cmin) -layermap $itf_tluplus_map -name minTLU
 ### SDC
-remove_sdc -scenario [current_scenario]
-source $import_sdc
+source $shared_sdc
+file delete $shared_sdc
+unset shared_sdc
 
 ### PVT conditions
 # get_libs report_lib XXXX
@@ -72,7 +79,7 @@ set_parasitic_parameters -corners [current_corner] -late_spec minTLU  -early_spe
 # set_clock_uncertainty 0.2 [get_clocks *]
 
 #### scenario status
-set_scenario_status func_ff1p21vm40c_cmin -active true -setup true -hold true -max_capacitance true -max_transition true -min_capacitance true -leakage_power false -dynamic_power false
+set_scenario_status $hold_scenario -active true -setup false -hold true -max_capacitance true -max_transition true -min_capacitance true -leakage_power false -dynamic_power false
 
 ### report
 # no warning
@@ -82,7 +89,4 @@ report_pvt
 #-------------------------------------------
 # End
 #-------------------------------------------
-
-
-
-
+current_scenario $setup_scenario

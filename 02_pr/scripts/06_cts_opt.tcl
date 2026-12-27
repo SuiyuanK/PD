@@ -12,12 +12,14 @@ source scripts/initialization_settings.tcl
 
 ### scenario ;  setup不能太多 hold 可以多一点 前者ss 后者ff (不是先进工艺)
 source scripts/scenario_setup.tcl
+source scripts/scenario_hold.tcl
 # 告诉工具CTS已经做好了
 foreach scenario [get_attribute [all_scenarios] name] {
     echo "YFT-Information: Setting propagated clock on scenario $scenario"
     current_scenario $scenario
     set_propagated_clock [get_clocks -filter "is_virtual==false"]
 }
+current_scenario $setup_scenario
 
 
 ### lib cell selection (tie, cts cell, hold fix)

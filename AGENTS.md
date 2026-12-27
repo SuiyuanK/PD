@@ -17,17 +17,18 @@ Tcl/Shell 驱动的数字 IC 后端参考流程（DC / Formality / ICC2 / PrimeT
 - 仅限带许可证的 Linux/Unix EDA 环境；Bash/C shell 包装器、`tee`、商业 EDA 二进制不能在 Windows PowerShell 下运行。
 - 绝大多数脚本用相对路径，**必须在所属阶段目录内执行**（`02_pr` 的 Tcl 直接 `source scripts/...`，换目录即失败）。
 - Tcl 是 Synopsys EDA Tcl（`.vscode/settings.json` 里 `synopsys-eda-tcl` 方言），不是通用 Tcl。
-- 本机缺少关键输入，运行前需补齐：`../../RTL`（DC/FM 默认 `rtlDir`）、`02_pr/data/soc_pad_wrapper.v`（被 .gitignore 排除，仅本地保留）、`02_pr/nlib/`（空）、`/mnt/hgfs/Em/40NM`（PT 库、StarRC `.smc`、RedHawk `.gsr` 大量引用，本机不存在）。这些不是 bug，不要"顺手修成"相对路径。
+- 本地输入与检查点需按阶段实查，包括相邻 RTL 目录、`00_dc/outputs/` 的网表、PR 约束副本、`02_pr/nlib/` 和 `/mnt/hgfs/Em/40NM`（PT 库、StarRC `.smc`、RedHawk `.gsr` 大量引用，本机不存在）。这些不是 bug，不要"顺手修成"相对路径。
 
 ## EDA 虚拟机运行规则
 
 以下规则仅适用于仓库作者自行配置的 `EDA_CentOS7.9` 虚拟机，仅在本机缺少所需 EDA 工具时使用。其他用户请自行配置环境。完整规则见 [EDA 虚拟机运行规则](doc/EDA虚拟机运行规则.md)。
 
 - **按需启动**：只有需要本机未安装的 EDA 软件（例如 FM、ICC2）时才启动虚拟机；本机已有工具优先在本机运行，不要常开虚拟机待命。
-- **无 GUI 启动**：先用 `vmrun -T ws list` 确认状态。关机时 Codex 优先用 `systemctl --user start eda-centos79.service`，等待 SSH 和 Linux_D 共享目录就绪。可随时打开 VMware 查看桌面。使用 `vmrun -T ws stop ... soft` 正常关机，不用 systemctl stop。关机后若快照回退报文件占用，退出 VMware 窗口和托盘再重试，详见 [EDA虚拟机运行规则.md](EDA虚拟机运行规则.md)。
+- **无 GUI 启动**：先用 `vmrun -T ws list` 确认状态。关机时 Codex 优先用 `systemctl --user start eda-centos79.service`，等待 SSH 和 Linux_D 共享目录就绪。可随时打开 VMware 查看桌面。使用 `vmrun -T ws stop ... soft` 正常关机，不用 systemctl stop。如用户手动回退遇到文件占用，见 [EDA 虚拟机运行规则](doc/EDA虚拟机运行规则.md)。
 - **SSH 与共享文件夹**：`ssh eda_centos79` 连接到 `master@192.168.57.10`（主机名 `icpc`）；共享文件夹 `Linux_D` 对应宿主机 Data 盘 `/run/media/vv/Data`，客户机内通常为 `/mnt/hgfs/Linux_D`。需要保留的工程、结果、日志必须先放入 `Linux_D` 或通过 SSH 传回宿主机；回退快照会丢弃虚拟机内部磁盘上的改动。
-- **任务结束**：客户机正常关机 → 确认 `vmrun -T ws list` 显示 0 台 → 回退到快照 `0`（`vmrun -T ws revertToSnapshot "/run/media/vv/Data/Virtual Machines/EDA_CentOS_7.9/CentOS7.9.vmx" "0"`）→ 退出 VMware 主窗口、托盘和 `vmware-vmx`；如需彻底关闭 VMware 后台服务，再执行 `sudo systemctl stop vmware-networks vmware-usbarbitrator`（下次使用前用 `systemctl start` 恢复，不要 `disable`）；`vmware-networks`、`vmware-usbarbitrator` 未停止也没关系，虚拟机关机且 `vmware`/`vmware-tray`/`vmware-vmx` 已退出时它们不会读写虚拟机文件。不要删除快照 `0` 或基础虚拟盘，也不要长期保留其他快照。
-- **故障处理（已确认的 NTFS3/VMDK 描述符损坏）**：开机或回退报 `The file specified is not a virtual disk` 时，**直接按下面步骤调用修复脚本，不要删除快照或磁盘，也无需先询问**：先退出 VMware 并确认虚拟机已关机，在 PD 仓库根目录 `/run/media/vv/Data/Projects/PD` 运行 `./others/scripts/repair-eda-centos79-vmdk.sh`（默认自动备份并修复，只想检查可加 `--dry-run`；脚本检测到 VM 或 GUI 运行时会拒绝执行）修复描述符，然后回退到快照 `0`（直接用 `vmrun -T ws revertToSnapshot ... "0"` 即可，无需打开 VMware 界面）。已确认的直接机制是 NTFS3 的 MFT 初始化数据长度未持久化，具体内核代码缺陷与触发条件待定位，详见 TMP 仓库 `VMware维护/VMDK描述符损坏问题交接.md`。不要移除 `~/.vmware/config` 中的 `diskLib.sparseMaxFileSizeCheck = "FALSE"`。
+- **阶段验收**：每阶段结束，在虚拟机 `master` 的 `$(xdg-user-dir DESKTOP)/验收.txt` 更新该阶段的验收命令。每次新增或更新记录时，将最新记录放在文件标题下方第一条，其余记录按更新时间从新到旧排列。按阶段分段保留历史和用户笔记，区分终端与工具命令，列出结果路径、检查重点和未解决项。只读查看，避免重跑或覆盖结果。关机前核对文本。
+- **任务结束**：只正常关机，确认 `vmrun -T ws list` 不再显示本机。快照由用户自行回退，Agent 不执行回退（含故障修复后）。退出 VMware 主窗口、托盘和 `vmware-vmx`；如需彻底关闭 VMware 后台服务，再执行 `sudo systemctl stop vmware-networks vmware-usbarbitrator`（下次使用前用 `systemctl start` 恢复，不要 `disable`）；`vmware-networks`、`vmware-usbarbitrator` 未停止也没关系，虚拟机关机且 `vmware`/`vmware-tray`/`vmware-vmx` 已退出时它们不会读写虚拟机文件。不要删除快照 `0` 或基础虚拟盘，也不要长期保留其他快照。
+- **故障处理（已确认的 NTFS3/VMDK 描述符损坏）**：开机或回退报 `The file specified is not a virtual disk` 时，**直接按下面步骤调用修复脚本，不要删除快照或磁盘，也无需先询问**：先退出 VMware 并确认虚拟机已关机，在 PD 仓库根目录 `/run/media/vv/Data/Projects/PD` 运行 `./others/scripts/repair-eda-centos79-vmdk.sh`（默认自动备份并修复，只想检查可加 `--dry-run`；脚本检测到 VM 或 GUI 运行时会拒绝执行）修复描述符，复核盘链，快照操作留给用户。已确认的直接机制是 NTFS3 的 MFT 初始化数据长度未持久化，具体内核代码缺陷与触发条件待定位，详见 TMP 仓库 `VMware维护/VMDK描述符损坏问题交接.md`。不要移除 `~/.vmware/config` 中的 `diskLib.sparseMaxFileSizeCheck = "FALSE"`。
 
 ## 命令
 
@@ -51,7 +52,7 @@ cd 06_power/ele_static_power && redhawk -f run_static_power.tcl
 
 ## 阶段陷阱
 
-- **ICC2（`02_pr`）**：`01`…`09` 是依赖顺序，不是批处理。每步 `copy_lib` 上一阶段 `nlib/${design}_NN_*.nlib` 后再改，不能跳步或空会话直跑。`00_common_design_settings.tcl` 是共享 source，不是入口。`02_floorplan`/`03_power_routing` 需要反复迭代。每个阶段先 `file delete -force` 同名 NDM/报告目录；`09_chipfinish.tcl` 删除并重建 `outputs/`。`scripts/teacher/` 是参考材料，不要与主流程混用。用 `02_pr/scripts/prepare_sdc.py` 预览 DC 约束适配，`--write` 写出独立 PR 副本。默认注释 `set_max_area`、`set_max_fanout`、`set_case_analysis` 和 `set_ideal_network`。需保留理想网络时用 `--keep-ideal-network`。有 DFT 或其他模式选择时用 `--keep-case-analysis` 保留并逐项核对。使用副本前核对场景实际加载路径。
+- **ICC2（`02_pr`）**：`01`…`09` 是依赖顺序，不是批处理。每步 `copy_lib` 上一阶段 `nlib/${design}_NN_*.nlib` 后再改，不能跳步或空会话直跑。`00_common_design_settings.tcl` 是共享 source，不是入口。`02_floorplan`/`03_power_routing` 需要反复迭代。01 至 04 检测到已有目标库会停止，03 和 04 还会分别保护已有的 rpts/power_routing 和 rpts/place_opt。05 起仍有 `file delete -force` 删除同名 NDM/报告目录的操作；`09_chipfinish.tcl` 删除并重建 `outputs/`。`scripts/teacher/` 是参考材料，不要与主流程混用。用 `02_pr/scripts/prepare_sdc.py` 预览 DC 约束适配，`--write` 写出独立 PR 副本。默认注释 `set_max_area`、`set_max_fanout`、`set_case_analysis` 和 `set_ideal_network`。需保留理想网络时用 `--keep-ideal-network`。有 DFT 或其他模式选择时用 `--keep-case-analysis` 保留并逐项核对。默认读取 `02_pr/data/<设计名>.pr.sdc`，可通过 `PR_SDC` 指定。更新 DC 后重新生成并核对日志实际加载路径。06 至 08 在 SS Setup 基础上加载 FF Hold，两个角共用 func 模式，避免重复定义时钟。
 - **PR 后 FM** 在 `03_fm_post_pr/` 先执行 `./run_fm.sh --check`，核对 DC 网表与 PR 导入版本一致后执行 `./run_fm.sh`。实现侧使用 Chip Finish 的 `outputs/<顶层>.v.gz`。检查本轮日志、黑盒、匹配统计和 verify 结论。
 - **StarRC/PT**：`run_starrc.sh` 返回 ≠ 提取完成，等全部后台任务并检查 `*_err_war`/`short.sum`/`open.sum`/`mf_sta*.sum` 与 11 份 SPEF。`run_pt.sh` 顺序跑 20 个角点，无 fail-fast、无汇总，单角点重跑才是常规做法。`04_pt/sta/clear.sh` 会删除每个角点目录里除 `run_pt.tcl` 外的所有文件。
 - **当前 PT/StarRC 消费的是 `eco/` 的 `image_icb` 输出**（`eco/outputs/*.v.gz`、`eco/nlib/*.nlib`、`04_pt/starrc/*/*.cmd`），不是 `02_pr` 的 `soc_pad_wrapper`。

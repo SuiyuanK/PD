@@ -68,45 +68,9 @@ proc interleave_power {signals core_pair io_pair_list} {
     return $result
 }
 
+# soc_pad_wrapper。各总线沿用原位序，同一 RAM 的数据与地址控制分居相邻边。
+# 顺着左边向上、上边向右、右边向下、下边向左排列。可按封装和拥塞手动调整。
 set left_pads {
-    u_pad_clk_gen_syn_u_pad
-    gen_touch_btn_pad_0__u_pad_touch_btn_gen_syn_u_pad
-    gen_touch_btn_pad_1__u_pad_touch_btn_gen_syn_u_pad
-    gen_touch_btn_pad_2__u_pad_touch_btn_gen_syn_u_pad
-    gen_touch_btn_pad_3__u_pad_touch_btn_gen_syn_u_pad
-    gen_dip_sw_pad_0__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_1__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_2__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_3__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_4__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_5__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_6__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_7__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_8__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_9__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_10__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_11__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_12__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_13__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_14__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_15__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_16__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_17__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_18__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_19__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_20__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_21__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_22__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_23__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_24__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_25__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_26__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_27__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_28__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_29__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_30__u_pad_dip_sw_gen_syn_u_pad
-    gen_dip_sw_pad_31__u_pad_dip_sw_gen_syn_u_pad
-    u_pad_spi_miso_gen_syn_u_pad
     gen_base_ram_data_pad_0__u_pad_base_ram_data_gen_syn_u_pad
     gen_base_ram_data_pad_1__u_pad_base_ram_data_gen_syn_u_pad
     gen_base_ram_data_pad_2__u_pad_base_ram_data_gen_syn_u_pad
@@ -134,14 +98,46 @@ set left_pads {
     gen_base_ram_data_pad_24__u_pad_base_ram_data_gen_syn_u_pad
     gen_base_ram_data_pad_25__u_pad_base_ram_data_gen_syn_u_pad
     gen_base_ram_data_pad_26__u_pad_base_ram_data_gen_syn_u_pad
-}
-
-set bottom_pads {
     gen_base_ram_data_pad_27__u_pad_base_ram_data_gen_syn_u_pad
     gen_base_ram_data_pad_28__u_pad_base_ram_data_gen_syn_u_pad
     gen_base_ram_data_pad_29__u_pad_base_ram_data_gen_syn_u_pad
     gen_base_ram_data_pad_30__u_pad_base_ram_data_gen_syn_u_pad
     gen_base_ram_data_pad_31__u_pad_base_ram_data_gen_syn_u_pad
+}
+
+set bottom_pads {
+    u_pad_clk_gen_syn_u_pad
+    u_pad_reset_gen_syn_u_pad
+    gen_base_ram_addr_pad_0__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_1__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_2__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_3__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_4__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_5__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_6__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_7__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_8__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_9__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_10__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_11__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_12__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_13__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_14__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_15__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_16__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_17__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_18__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_addr_pad_19__u_pad_base_ram_addr/gen_syn_u_pad
+    gen_base_ram_be_pad_0__u_pad_base_ram_be_n/gen_syn_u_pad
+    gen_base_ram_be_pad_1__u_pad_base_ram_be_n/gen_syn_u_pad
+    gen_base_ram_be_pad_2__u_pad_base_ram_be_n/gen_syn_u_pad
+    gen_base_ram_be_pad_3__u_pad_base_ram_be_n/gen_syn_u_pad
+    u_pad_base_ram_ce_n/gen_syn_u_pad
+    u_pad_base_ram_oe_n/gen_syn_u_pad
+    u_pad_base_ram_we_n/gen_syn_u_pad
+}
+
+set right_pads {
     gen_ext_ram_data_pad_0__u_pad_ext_ram_data_gen_syn_u_pad
     gen_ext_ram_data_pad_1__u_pad_ext_ram_data_gen_syn_u_pad
     gen_ext_ram_data_pad_2__u_pad_ext_ram_data_gen_syn_u_pad
@@ -174,106 +170,13 @@ set bottom_pads {
     gen_ext_ram_data_pad_29__u_pad_ext_ram_data_gen_syn_u_pad
     gen_ext_ram_data_pad_30__u_pad_ext_ram_data_gen_syn_u_pad
     gen_ext_ram_data_pad_31__u_pad_ext_ram_data_gen_syn_u_pad
-    gen_flash_d_pad_0__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_1__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_2__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_3__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_4__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_5__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_6__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_7__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_8__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_9__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_10__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_11__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_12__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_13__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_14__u_pad_flash_d_gen_syn_u_pad
-    gen_flash_d_pad_15__u_pad_flash_d_gen_syn_u_pad
-    u_pad_iic_sda_gen_syn_u_pad
-    u_pad_uart_rx_gen_syn_u_pad
-    u_pad_uart_tx_gen_syn_u_pad
-    u_pad_reset_gen_syn_u_pad
-    u_pad_spi_ss_gen_syn_u_pad
-    gen_video_red_pad_0__u_pad_video_red/gen_syn_u_pad
-    gen_video_red_pad_1__u_pad_video_red/gen_syn_u_pad
-    gen_video_red_pad_2__u_pad_video_red/gen_syn_u_pad
-    gen_video_green_pad_0__u_pad_video_green/gen_syn_u_pad
-    gen_video_green_pad_1__u_pad_video_green/gen_syn_u_pad
-    gen_video_green_pad_2__u_pad_video_green/gen_syn_u_pad
-    gen_video_blue_pad_0__u_pad_video_blue/gen_syn_u_pad
-    gen_video_blue_pad_1__u_pad_video_blue/gen_syn_u_pad
-}
-
-set right_pads {
-    u_pad_video_hsync/gen_syn_u_pad
-    u_pad_video_vsync/gen_syn_u_pad
-    u_pad_video_clk/gen_syn_u_pad
-    u_pad_video_de/gen_syn_u_pad
-    gen_leds_pad_0__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_1__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_2__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_3__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_4__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_5__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_6__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_7__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_8__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_9__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_10__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_11__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_12__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_13__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_14__u_pad_leds/gen_syn_u_pad
-    gen_leds_pad_15__u_pad_leds/gen_syn_u_pad
-    gen_dpy0_pad_0__u_pad_dpy0/gen_syn_u_pad
-    gen_dpy0_pad_1__u_pad_dpy0/gen_syn_u_pad
-    gen_dpy0_pad_2__u_pad_dpy0/gen_syn_u_pad
-    gen_dpy0_pad_3__u_pad_dpy0/gen_syn_u_pad
-    gen_dpy0_pad_4__u_pad_dpy0/gen_syn_u_pad
-    gen_dpy0_pad_5__u_pad_dpy0/gen_syn_u_pad
-    gen_dpy0_pad_6__u_pad_dpy0/gen_syn_u_pad
-    gen_dpy0_pad_7__u_pad_dpy0/gen_syn_u_pad
-    gen_dpy1_pad_0__u_pad_dpy1/gen_syn_u_pad
-    gen_dpy1_pad_1__u_pad_dpy1/gen_syn_u_pad
-    gen_dpy1_pad_2__u_pad_dpy1/gen_syn_u_pad
-    gen_dpy1_pad_3__u_pad_dpy1/gen_syn_u_pad
-    gen_dpy1_pad_4__u_pad_dpy1/gen_syn_u_pad
-    gen_dpy1_pad_5__u_pad_dpy1/gen_syn_u_pad
-    gen_dpy1_pad_6__u_pad_dpy1/gen_syn_u_pad
-    gen_dpy1_pad_7__u_pad_dpy1/gen_syn_u_pad
-    gen_base_ram_addr_pad_0__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_1__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_2__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_3__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_4__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_5__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_6__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_7__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_8__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_9__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_10__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_11__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_12__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_13__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_14__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_15__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_16__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_17__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_18__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_addr_pad_19__u_pad_base_ram_addr/gen_syn_u_pad
-    gen_base_ram_be_pad_0__u_pad_base_ram_be_n/gen_syn_u_pad
-    gen_base_ram_be_pad_1__u_pad_base_ram_be_n/gen_syn_u_pad
-    gen_base_ram_be_pad_2__u_pad_base_ram_be_n/gen_syn_u_pad
-    gen_base_ram_be_pad_3__u_pad_base_ram_be_n/gen_syn_u_pad
-    u_pad_base_ram_ce_n/gen_syn_u_pad
-    u_pad_base_ram_oe_n/gen_syn_u_pad
-    u_pad_base_ram_we_n/gen_syn_u_pad
-    gen_ext_ram_addr_pad_0__u_pad_ext_ram_addr/gen_syn_u_pad
-    gen_ext_ram_addr_pad_1__u_pad_ext_ram_addr/gen_syn_u_pad
 }
 
 set top_pads {
+    u_pad_uart_rx_gen_syn_u_pad
+    u_pad_uart_tx_gen_syn_u_pad
+    gen_ext_ram_addr_pad_0__u_pad_ext_ram_addr/gen_syn_u_pad
+    gen_ext_ram_addr_pad_1__u_pad_ext_ram_addr/gen_syn_u_pad
     gen_ext_ram_addr_pad_2__u_pad_ext_ram_addr/gen_syn_u_pad
     gen_ext_ram_addr_pad_3__u_pad_ext_ram_addr/gen_syn_u_pad
     gen_ext_ram_addr_pad_4__u_pad_ext_ram_addr/gen_syn_u_pad
@@ -299,46 +202,6 @@ set top_pads {
     u_pad_ext_ram_ce_n/gen_syn_u_pad
     u_pad_ext_ram_oe_n/gen_syn_u_pad
     u_pad_ext_ram_we_n/gen_syn_u_pad
-    gen_flash_a_pad_0__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_1__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_2__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_3__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_4__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_5__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_6__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_7__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_8__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_9__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_10__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_11__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_12__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_13__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_14__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_15__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_16__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_17__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_18__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_19__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_20__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_21__u_pad_flash_a/gen_syn_u_pad
-    gen_flash_a_pad_22__u_pad_flash_a/gen_syn_u_pad
-    u_pad_flash_rp_n/gen_syn_u_pad
-    u_pad_flash_vpen/gen_syn_u_pad
-    u_pad_flash_ce_n/gen_syn_u_pad
-    u_pad_flash_oe_n/gen_syn_u_pad
-    u_pad_flash_we_n/gen_syn_u_pad
-    u_pad_flash_byte_n/gen_syn_u_pad
-    u_pad_iic_scl/gen_syn_u_pad
-    u_pad_spi_mosi/gen_syn_u_pad
-    u_pad_spi_sclk/gen_syn_u_pad
-    gen_pwm_pad_0__u_pad_pwm/gen_syn_u_pad
-    gen_pwm_pad_1__u_pad_pwm/gen_syn_u_pad
-    gen_pwm_pad_2__u_pad_pwm/gen_syn_u_pad
-    gen_pwm_pad_3__u_pad_pwm/gen_syn_u_pad
-    gen_pwm_pad_4__u_pad_pwm/gen_syn_u_pad
-    gen_pwm_pad_5__u_pad_pwm/gen_syn_u_pad
-    gen_pwm_pad_6__u_pad_pwm/gen_syn_u_pad
-    gen_pwm_pad_7__u_pad_pwm/gen_syn_u_pad
 }
 
 # ---- 把电源 pad 插入各边信号 pad 列表(重定义 left_pads 等为混合列表) ----

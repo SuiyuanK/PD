@@ -11,6 +11,7 @@ open_block ${design}
 source scripts/initialization_settings.tcl
 ### scenario ;  不用像CTS_OPT用那么多   
 source scripts/scenario_setup.tcl
+source scripts/scenario_hold.tcl
 
 # 告诉工具CTS已经做好了
 foreach scenario [get_attribute [all_scenarios] name] {
@@ -18,6 +19,7 @@ foreach scenario [get_attribute [all_scenarios] name] {
     current_scenario $scenario
     set_propagated_clock [get_clocks -filter "is_virtual==false"]
 }
+current_scenario $setup_scenario
 
 ### lib cell selection (tie, cts cell, hold fix)
 set_dont_touch [get_lib_cells $cts_cells] false

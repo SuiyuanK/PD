@@ -10,7 +10,9 @@ set import_netlist [file join $dc_outputs $design.v]
 set scandef_file        ""
 
 ### sdc files
-set import_sdc [file join $dc_outputs $design.sdc]
+# 先用 prepare_sdc.py --write 生成 PR 副本，禁止静默回退到旧版或 DC 原件。
+set import_sdc [file join data ${design}.pr.sdc]
+if {[info exists ::env(PR_SDC)]} {set import_sdc $::env(PR_SDC)}
 
 ### upf files
 set golden_upf          ""
@@ -59,11 +61,9 @@ set icc2rc_tech(normal)     "data/techfile/synopsys_tluplus/1P9M_2TM_ALPA2/TYP.t
 set itf_tluplus_map         "data/techfile/synopsys_tluplus/1P9M_2TM_ALPA2/tluplus.map"
 
 #### scenarios of each step
-set default_scenarios       "func_ss0p99v125c_cmax"
-set placeopt_scenarios      "func_ss0p99v125c_cmax test_ss0p99v125c_cmax"
-set cts_scenarios           "cts_ss0p99v125c_cmax"
-set clockopt_scenarios      "func_ss0p99v125c_cmax test_ss0p99v125c_cmax func_ff1p21vm40c_cmin test_ff1p21v125c_cmin"
-set routeopt_scenarios      "func_ss0p99v125c_cmax test_ss0p99v125c_cmax func_ff1p21vm40c_cmin test_ff1p21v125c_cmin"
+# 当前仅有 func 模式。布局与建树以 SS 为主，CTS 后同时检查 FF Hold。
+set setup_scenario func_ss0p99v125c_cmax
+set hold_scenario  func_ff1p21vm40c_cmin
 
 ### cells type settings
 # filler from big to small

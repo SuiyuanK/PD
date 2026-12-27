@@ -1,8 +1,6 @@
 ### load setting
-source scripts/00_common_design_settings.tcl
-
 ### initialize setting
-source scripts/initialization_settings.tcl
+# 由编号阶段入口加载公共配置并初始化一次，避免重复执行 PG 和工艺设置。
 
 #-------------------------------------------
 # Scenario Stup
@@ -11,23 +9,26 @@ source scripts/initialization_settings.tcl
 # mode = SDC 
 # corner = lib_corner(PVT) + rc_coner(rc_variation + temp)
 # mode_libcorner_rcconer
+if {![file isfile $import_sdc] || ![file readable $import_sdc] || ![file size $import_sdc]} {
+    error "Missing PR SDC: $import_sdc (run python3 scripts/prepare_sdc.py --write)"
+}
 remove_scenarios -all
 remove_modes -all
 remove_corners -all
 
 create_mode func
 create_corner ss0p99v125c_cmax
-create_scenario -mode func -corner ss0p99v125c_cmax -name func_ss0p99v125c_cmax
+create_scenario -mode func -corner ss0p99v125c_cmax -name $setup_scenario
 
 current_mode func
 current_corner ss0p99v125c_cmax
-current_scenario func_ss0p99v125c_cmax
+current_scenario $setup_scenario
 
 ### rc tech
 # name 
 read_parasitic_tech -tlup $icc2rc_tech(cmax) -layermap $itf_tluplus_map -name maxTLU
 ### SDC
-remove_sdc -scenario [current_scenario]
+puts "PR SDC: [file normalize $import_sdc]"
 source $import_sdc
 
 ### PVT conditions
@@ -76,7 +77,7 @@ set_parasitic_parameters -corners [current_corner] -late_spec maxTLU  -early_spe
 # set_clock_uncertainty 0.2 [get_clocks *]
 
 #### scenario status
-set_scenario_status func_ss0p99v125c_cmax -active true -setup true -hold false -leakage_power false -dynamic_power false -max_transition true -max_capacitance true -min_capacitance true
+set_scenario_status $setup_scenario -active true -setup true -hold false -leakage_power false -dynamic_power false -max_transition true -max_capacitance true -min_capacitance true
 
 ### report
 # no warning
@@ -86,7 +87,3 @@ report_pvt
 #-------------------------------------------
 # End
 #-------------------------------------------
-
-
-
-

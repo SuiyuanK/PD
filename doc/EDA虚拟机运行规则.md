@@ -5,16 +5,16 @@
 更新于 2026-12-26，适用于 CachyOS 宿主机上的 VMware Workstation 虚拟机 `EDA_CentOS7.9`。
 
 - 虚拟机配置文件：`/run/media/vv/Data/Virtual Machines/EDA_CentOS_7.9/CentOS7.9.vmx`
-- 当前快照：只保留快照 `0`（`vmrun -T ws listSnapshots` 显示 `0`），回退目标是快照 `0`
-- 使用原则：按需启动，用完正常关机、回退到快照 `0`，再关闭 VMware 后台程序（`vmware-networks`、`vmware-usbarbitrator` 这两个系统服务可以保留，见规则 4 备注）
-- 使用方式：可以完全不打开 VMware Workstation 图形界面，只用 `vmrun` 命令行完成启动、关机、回退，详见下方“无 GUI 命令行流程”；也可以使用 GUI，两种方式规则相同
+- 当前快照：只保留快照 `0`（`vmrun -T ws listSnapshots` 显示 `0`），由用户自行决定何时回退，Agent 不执行快照回退
+- 使用原则：按需启动，用完正常关机，再关闭 VMware 后台程序（`vmware-networks`、`vmware-usbarbitrator` 这两个系统服务可以保留，见规则 4 备注）
+- 使用方式：可以完全不打开 VMware Workstation 图形界面，只用 `vmrun` 命令行完成启动、关机，详见下方“无 GUI 命令行流程”；也可以使用 GUI，两种方式规则相同
 - 描述符损坏处理：如果开机或回退快照报 `The file specified is not a virtual disk`，就是已确认的 NTFS3/VMDK 描述符损坏；先退出 VMware 并确认虚拟机已关机，然后**直接运行修复脚本**（见下方“异常处理”），不要删除快照或磁盘，也无需先询问
 
 > 回退快照 `0` 会丢弃快照之后虚拟机内部磁盘上的改动。需要保留的工程、结果、日志必须先放入共享文件夹 `Linux_D`，或通过 SSH 传回宿主机；宿主机 `/run/media/vv/Data` 上的文件不受回退影响。
 
 ## 无 GUI 命令行流程（已验证，可不打开 VMware 界面）
 
-可以完全不打开 VMware Workstation 图形界面，只用 `vmrun` 完成启动、使用、关机和回退；`vmrun` 仍会启动后台 `vmware-vmx` 运行虚拟机，但不会打开 `vmware` 主窗口或 `vmware-tray`。前提是 VMware 网络和 USB 服务在运行（宿主机重启后通常已自动运行；若之前停止过，先执行 `sudo systemctl start vmware-networks vmware-usbarbitrator`，需要管理员密码）。
+可以完全不打开 VMware Workstation 图形界面，只用 `vmrun` 完成启动、使用和关机；`vmrun` 仍会启动后台 `vmware-vmx` 运行虚拟机，但不会打开 `vmware` 主窗口或 `vmware-tray`。前提是 VMware 网络和 USB 服务在运行（宿主机重启后通常已自动运行；若之前停止过，先执行 `sudo systemctl start vmware-networks vmware-usbarbitrator`，需要管理员密码）。
 
 1. Codex 按需启动时先检查 `vmrun -T ws list`。如果这台虚拟机已经运行，直接检查 SSH 和共享目录。确认关机后使用已安装的用户服务：
 
@@ -36,13 +36,11 @@
 
    主机名应为 `icpc`。需要查看桌面时可从 VMware 主窗口选择正在运行的虚拟机。运行期间保持宿主机用户会话，避免注销中断任务。
 
-2. 先核实结果已保存到宿主机。服务设置了 `RefuseManualStop=yes`，不要用 systemctl stop 或 restart 代替客户机正常关机。按规则 3 分步执行，确认关机后再回退。若报 `The file is already in use`，先确认虚拟机已关机、vmware-vmx 已退出，再退出主窗口和托盘并重试回退，不手删锁文件。
+2. 先核实结果已保存到宿主机。服务设置了 `RefuseManualStop=yes`，不要用 systemctl stop 或 restart 代替客户机正常关机。按规则 3 先更新验收文本，再正常关机。
 
    ```bash
    vmrun -T ws stop "$VMX" soft
    vmrun -T ws list              # Total running VMs: 0
-   vmrun -T ws revertToSnapshot "$VMX" "0"
-   vmrun -T ws listSnapshots "$VMX"   # 快照 0
    ```
 
 3. 关机后用户服务应自动回到 `inactive`。按规则 4 检查 `vmware-vmx` 已退出。如需停止 VMware 系统服务，按规则 4 的 `sudo systemctl stop ...` 操作（需要管理员密码）。
@@ -67,9 +65,11 @@
   - 客户机内访问路径以实际挂载为准，通常为 `/mnt/hgfs/Linux_D`。
   - 需要跨任务保留或与宿主机交换的文件，直接放在 `Linux_D` 中；不要只留在虚拟机内部磁盘。
 
-## 3. 任务结束：正常关机并回退到快照 0
+## 3. 更新验收命令并正常关机
 
-按顺序执行：
+关机前确认需要保留的结果已在共享目录。每个阶段结束后，更新客户机 `master` 桌面的 `验收.txt`（用 `xdg-user-dir DESKTOP` 定位）。每次新增或更新记录时，将最新记录放在文件标题下方第一条，其余记录按更新时间从新到旧排列。保留其他阶段和用户笔记，按阶段写入实际工作目录、终端命令、工具内命令、报告位置、验收重点和遗留问题。ICC2 优先只读打开检查点。若手动回退使桌面文件消失，下次使用时重新检查并补齐。
+
+桌面“修复 VMware 剪贴板”由用户按需双击。它仅重启当前用户的 VMware Tools 桌面进程，检查 `libdndcp.so`，不会重启系统服务。不要将重启命令加入每次登录的自动启动项。
 
 1. 在客户机内正常关机（不要挂起、不要强制断电），或在宿主机执行：
 
@@ -84,22 +84,17 @@
    vmrun -T ws list   # 应显示 Total running VMs: 0
    ```
 
-2. 确认需要保留的文件已经在共享文件夹 `Linux_D` 中。
-3. 回退到快照 `0`，防止快照差量盘持续膨胀：
+2. 保持关机，按规则 4 检查后台程序。Agent 不执行快照回退。
 
-   ```bash
-   vmrun -T ws revertToSnapshot "$VMX" "0"
-   vmrun -T ws listSnapshots "$VMX"   # 应显示快照 0
-   ```
+### 用户手动回退（可选）
 
-   也可以在 VMware 界面使用 `VM > Snapshot > Revert to Snapshot: 0`，或在 Snapshot Manager 中选择快照 `0` 回退。
-4. 回退后保持虚拟机处于关机状态，直到开始下一次任务。
+用户需要控制差量盘大小时可在 Snapshot Manager 中自行选择快照 `0`。回退会丢弃快照之后的桌面文件和其他客户机改动。若报 `The file is already in use`，确认虚拟机已关机、vmware-vmx 已退出，再退出主窗口和托盘，不手删锁文件。
 
 **注意：** 快照 `0` 是唯一应保留的基线快照；不要删除快照 `0` 或基础虚拟盘，也不要长期保留其他快照。若开机或回退时报 `The file specified is not a virtual disk`，先不要删除任何快照或磁盘，**直接按照下方“异常处理”调用修复脚本修复**。
 
 ## 4. 彻底关闭 VMware 后台程序
 
-确认虚拟机已关机并回退到快照 `0` 后，退出 VMware 的用户态后台程序：
+确认虚拟机已关机后，退出 VMware 的用户态后台程序：
 
 如果全程使用上面的无 GUI 流程，本来就没有 VMware 主窗口和托盘需要退出，直接跳到第 3 步确认 `vmware-vmx` 已退出即可；使用过 GUI 时再执行第 1、2 步。
 
@@ -132,7 +127,7 @@
      ./others/scripts/repair-eda-centos79-vmdk.sh
      ```
 
-  3. 修复完成后可直接用 `vmrun -T ws revertToSnapshot "$VMX" "0"` 回退到快照 `0`（无需打开 VMware 界面），也可以重新打开 VMware 后回退。备份在 PD 仓库的 `tmp/vmdk-repair-*/`，extent 数据不会受影响。
+  3. 修复后复核盘链，不自动回退快照。备份在 PD 仓库的 `tmp/vmdk-repair-*/`，extent 数据不会受影响。
 - **快照整合报 `The file is too large`：** 不要删除 `~/.vmware/config` 中的 `diskLib.sparseMaxFileSizeCheck = "FALSE"`，也不要移除 `.vmx` 里的同名设置；这是 NTFS3 上避免整合误判所需的配置。
 
 ## 每次使用后的检查清单
@@ -140,6 +135,6 @@
 - [ ] 只在本机缺少所需 EDA 工具时才启动虚拟机
 - [ ] 需要保留的结果已放入共享文件夹 `Linux_D`
 - [ ] 虚拟机已正常关机，`vmrun -T ws list` 显示 0 台
-- [ ] 已回退到快照 `0`
+- [ ] 已更新桌面验收文本，快照留给用户手动处理
 - [ ] 若开机或回退时报 `The file specified is not a virtual disk`，已先退出 VMware 并确认关机，然后直接运行 `./others/scripts/repair-eda-centos79-vmdk.sh` 修复并复查盘链
 - [ ] VMware 主窗口、托盘和 `vmware-vmx` 已退出（`vmware-networks`、`vmware-usbarbitrator` 未停止不影响；需要完全没有 VMware 进程时再停止）

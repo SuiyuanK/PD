@@ -347,16 +347,23 @@ cd 01_fm_post_dc
 09_chipfinish.tcl       Chip Finish 与交付物输出
 ```
 
-在 `02_pr/` 下运行 [prepare_sdc.py](02_pr/scripts/prepare_sdc.py) 预处理约束。默认注释顶层的 `set_max_area`、`set_max_fanout`、`set_case_analysis` 和 `set_ideal_network`，保留时钟定义及 `set_false_path`。有 DFT 扫描或其他模式选择时，先用 `--keep-case-analysis` 保留模式常量再分场景核对。若需沿用理想网络，追加 `--keep-ideal-network` 并确认后续解除约束的阶段。生成副本后，ICC2 仍使用原来的输入路径，需显式选择副本才会生效。
+在 `02_pr/` 下运行 [prepare_sdc.py](02_pr/scripts/prepare_sdc.py) 预处理约束。默认注释顶层的 `set_max_area`、`set_max_fanout`、`set_case_analysis` 和 `set_ideal_network`，保留时钟定义及 `set_false_path`。有 DFT 扫描或其他模式选择时，先用 `--keep-case-analysis` 保留模式常量再分场景核对。若需沿用理想网络，追加 `--keep-ideal-network` 并确认后续解除约束的阶段。当前默认加载 `data/<设计名>.pr.sdc`。若同名副本内容不同，脚本会拒绝覆盖。先核实上轮文件并移至项目 `tmp/` 的独立目录，或用 `-o` 指定新文件并设置 `PR_SDC`。
 
 ```bash
 python3 scripts/prepare_sdc.py --dry-run  # 预览，不写文件
 python3 scripts/prepare_sdc.py --write    # 生成 data/soc_pad_wrapper.pr.sdc
 ```
 
-[共享配置](02_pr/scripts/00_common_design_settings.tcl) 默认从 `../00_dc/outputs` 读取同名 .v 和 .sdc。可以用 `DC_OUTPUTS` 整组切换目录。第 01 步检查工艺、RC、网表、SDC 与 NDM 路径，遇到已有目标库会停止。若技术文件为 CRLF，读取时在项目 tmp 下生成 LF 副本，保留原文件。没有 SRAM 电源脚时打印提示，预期有宏时需核对映射。第 02 步起通过场景脚本加载 SDC，导入网表成功不代表 SDC 已生效。检查理想网络、复位、时钟和场景设置后再推进。
+[共享配置](02_pr/scripts/00_common_design_settings.tcl) 默认从 `../00_dc/outputs` 读取逻辑网表。更换 `DC_OUTPUTS` 后要从同一轮产物重新生成 PR 副本，并核对日志中 `PR SDC` 的实际路径。第 01 步检查工艺、RC、网表、SDC 与 NDM 路径，遇到已有目标库会停止。若技术文件为 CRLF，读取时在项目 tmp 下生成 LF 副本，保留原文件。没有 SRAM 电源脚时打印提示，预期有宏时需核对映射。第 02 步起通过场景脚本加载 SDC，导入网表成功不代表 SDC 已生效。检查理想网络、复位、时钟和场景设置后再推进。
 
-第四轮在 CentOS 7.9 虚拟机用 ICC2 T-2022.03 导入第三轮正式网表，完成链接和初始库保存。独立加载 Setup 和 Hold 场景后各读到 515 个时钟。日志仍提示两场景在同一模式重复定义时钟（UIC-034）、层次引脚约束（UIC-018）及忽略 set_max_fanout（CSTR-011）。进入 Floorplan 前需检查场景是否应共用一次 SDC 加载，以及约束作用对象和实际生效情况。此测试未执行布局规划或布线。
+#### 功能模式与双角约束
+
+- 每个编号阶段先加载公共配置，在打开 Block 后执行一次 `initialization_settings.tcl`。场景脚本不再重复设置天线规则、过孔映射和 PG 连接。当前布线层范围为 M2 至 M7，保留 M1 引脚接入设置。
+- 02 至 05 使用 `func_ss0p99v125c_cmax` 做 Setup。06 至 08 再加载 `func_ff1p21vm40c_cmin` 做 Hold。09 继承 08 的数据库。这里只覆盖一套功能模式及两个分析角，未覆盖扫描模式或全部签核角。
+- `scenario_setup.tcl` 重建场景并加载完整 PR SDC。两个角共用 `func` 下的时钟和路径例外。`scenario_hold.tcl` 从 SS 场景导出可复用的约束到项目 `tmp/`，排除时钟定义、路径组、例外和 PVT 等，再为 FF 设置独立电压、温度和 CMIN。若各角的 IO 预算、时钟裕量或降额不同，改用专用约束并逐角复查。
+- ICC2 T-2022.03 回读导入库副本时，旧版重复加载 SDC 产生 257 条 UIC-034。改后两角各 515 个时钟，参考、系统和 CPU 周期为 10、20、30 ns。回写对比时须检查时钟、IO 延迟、负载和降额，特别是 `write_sdc` 会提示跳过乘法降额。当前 0.95/1.05 的 early/late 设置已在两角回写中核对。
+- 保留层次引脚 UIC-018 供复查。256 个 PUF 环路在时序分析中被断弧。外部 reset 的 false path 覆盖系统复位同步器 2 个及分频器 4 个异步复位端点，分频器直接异步释放的风险须与 RTL 设计者确认。布局前使用零互连延迟，不能作为收敛或签核依据。
+- 本轮导入库中，50 MHz 分频寄存器 Q 同时驱动时钟网络和取反反馈。SS 场景报告扇出 1723、负载 1000 pF，反馈 Slack 为 −5159.43 ns。只在副本中对两个分频器 Q 施加 `set_ideal_network -no_propagate` 后，50 MHz 反馈 Slack 为 +8.37 ns。该对照仅定位负载敏感性。正式 SDC 保持默认注释策略，布局优化前检查高扇出模型，CTS 后用实际时钟树复核反馈路径。
 
 #### PR 的状态门控与迭代
 
@@ -368,7 +375,37 @@ PR_CHECK_ONLY=1 tclsh scripts/01_import_netlist.tcl
 icc2_shell -f scripts/01_import_netlist.tcl
 ```
 
+#### 02 Floorplan
+
+确认 01 检查点和 PR SDC 对应同一轮输入。检查 [PAD 顺序](02_pr/scripts/pad.tcl)、[宏布局](doc/macro_placement.md) 和 [电源 PAD 假设](doc/power_pad_estimation.md)，再在 `02_pr/` 下执行 `icc2_shell -f scripts/02_floorplan.tcl`。脚本检测到已有 02 库时停止，重跑前先保留所需结果并移走上轮库。
+
+当前 `soc_pad_wrapper` 使用 1596 × 1596 µm Core、2208 × 2208 µm Die。122 个信号 PAD 与 48 个供电及地 PAD 按四边排列。脚本以 Die 的实际边界生成 guide，并检查 42 µm 间距下的容纳能力。用于旧 FFT 设计的宏坐标和阻塞区默认停用。新设计有宏时先复查清单与坐标，切勿直接启用旧方案。
+
+检查日志中的 IO 报告路径、生成时钟主时钟关联、面积、Tap 和边界单元数量。核对 `check_io_placement` 四项结果，回读保存的库检查位置和时钟。通过这些检查后仍要在后续阶段验证电源连通性、拥塞、器件摆放合法性与时序。
+
+#### 03 电源布线
+
+在 `02_pr/` 下执行 `icc2_shell -f scripts/03_power_routing.tcl`。已有 03 库或 `rpts/power_routing/` 时脚本停止。重跑前同时移走这两项，保留 02 库。
+
+当前 `soc_pad_wrapper` 采用 V5-A。4 个 PVDD1RN 从 M2 至 M5 引出，4 个 PVSS1RN 从 M2 和 M3 引出，每层 4 根 4.5 µm 短线，中心距 5 µm。短线在 PAD 外汇流，左右通过 TM1、上下通过 TM2 的 9 µm 主干接同名 Core Ring。IO 域独立供电。没有硬宏时跳过 SRAM 环和引脚连接。
+
+先建 Mesh，再按实际条带中心选择空隙。换库、改环宽或改变 PAD 位置时，复核 LEF PORT、OBS、短线间距、同网过孔和厚金属间隙。左侧 `CORE_PVDD1RN_0` 的 1.68 µm 偏移只适用于当前布局，最窄端口边距约 0.12 µm。脚本检查每层引线数量，仍须检查非首选方向的走线、入口与汇流端的连接以及每层实际电流。详见[电源 PAD 指南](doc/power_pad_estimation.md)。
+
+核查 `check_pg_missing_vias.rpt`、`check_pg_drc.rpt` 和 `check_pg_connectivity.rpt`。将 `pg_geometry.rpt` 与相同选项下的 02 几何检查逐项比较。用 `pg_networks.rpt` 区分主网和孤立支路，用 `pad_constants.rpt` 核查直接接 VDD/VSS 的信号输入。标准单元 PG 引脚留到摆放后复查。信号 PAD 的常量控制脚需核对 tie 单元，不能当作电源 PAD 直接拉线。
+
 随后围绕 `02_floorplan.tcl` 与 `03_power_routing.tcl` 反复调整、运行和检查。迭代依据至少包括：利用率、宏单元、I/O/Pad、供电拓扑、层栈、IR drop、EM、拥塞与时序结果。每轮必须确认相关 NDM 数据库、日志、QoR 和检查报告；基础物理架构稳定后，才按实际需要逐阶段推进 Placement、CTS、Routing 和 Chip Finish。
+
+#### 04 布局优化
+
+在 `02_pr/` 执行 `icc2_shell -f scripts/04_place_opt.tcl`。输入为 03 库，已有 `nlib/soc_pad_wrapper_04_place_opt.nlib` 或 `rpts/place_opt/` 时停止。重跑前先移走这两项，保留 03。批处理可将 `PR_PLACE_WORK` 指向已创建的独立工作目录，脚本加载场景后再切换，报告仍写入正式目录。
+
+本版开启自动密度控制，拥塞驱动填充后的整体利用率上限为 0.70。通过 `utilization_before.rpt` 与 `report_utilization.rpt` 对照。检查 `check_legality.rpt`、`check_mv_design.rpt`、重新全局试布线的 `report_congestion.rpt` 和 `check_pg_connectivity.rpt`。PG 检查包含全部标准单元引脚。对照 `pg_networks.rpt` 的主网单元数和未连接端口列表，逐实例查常量信号脚与真实供电脚，不能只看 floating 总数。门控合并后复核时钟、控制脚和约束覆盖。
+
+04.1 已包含在 04 中，`04_tie_cells.tcl` 仅供主脚本调用。主布局完成后，单独放开 HVT 的 `PULL0_12TH40` 和 `PULL1_12TH40`，普通与扫描输入共用 `tie_fanout_limit`（默认 16）。固定 PAD 上剩余的 IE、OEN 按实例和电平分组，在同层次接入 Tie。增量合法化后恢复库单元限制，重连 PG，逐脚核对电平、扇出与 PAD 位置，再保存 04 库。主布局的 OPT-200 不能单独作为最终插入结论。
+
+检查 `rpts/place_opt/tie_cells.rpt` 末行 PASS、PG 和合法性报告。当前版本实验基准为 2,065 个 Tie（含 122 个 IO 用 Tie）和 12,937 个负载，换设计时重新清点 VDD/VSS、输入脚名和 PAD 类型。逐脚核对不能代替布局布线后的 Formality 验证。
+
+当前只启用 SS Setup。用 `report_qor.rpt`、`report_timing.full.rpt`、`constraints.rpt` 和 `check_timing.rpt` 分开核对分频器反馈、PUF 预分频器、普通数据路径及 IO。CTS 后复查分频器建树前负载。未启用 Hold 的报告不能用于判断保持时间收敛。
 
 每个后续阶段依赖前一阶段的 NDM 数据库，不能从空会话跳过前序状态直接运行。多个阶段会删除同名目标 NDM 数据库并重建报告；`09_chipfinish.tcl` 会删除、重建 `02_pr/outputs/`，再写出压缩网表、DEF、GDS/OASIS、LEF 等交付物。
 

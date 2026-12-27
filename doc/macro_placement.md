@@ -76,3 +76,7 @@ foreach_in_collection m $macros {
 | 改动 | 调整前后的位置、方向、间距、阻塞或供电策略 |
 | 证据 | 验证阶段、场景、前后指标及单位、报告或检查点位置 |
 | 结论 | 采用或回退、适用范围、未验证项、下次复查条件 |
+
+### soc_pad_wrapper 无宏实例复核（2026-12-26）
+
+DC 和 ICC2 均确认无硬宏。保留旧 FFT 手工坐标供核对，跳过坐标、宏 Keepout、四块配套阻塞区和 SRAM 专用引脚连接。02 回读的 hard_macros、macro_keepouts 和 hard_blockages 面积均为零。下一步电源规划仍需单独检查空宏集合，避免沿用旧 SRAM 环和 PG 区域。
