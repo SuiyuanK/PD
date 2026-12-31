@@ -1,6 +1,29 @@
 ### design information
 set design              "soc_pad_wrapper"
 
+# 07–09 已布线阶段。仅本设计启用这些外部边沿假设，单位 ns。
+# 传播时钟的源端不能仅依赖 set_clock_transition。换板或有实测时更新。
+set pr_input_slews {}
+if {$design eq "soc_pad_wrapper"} {
+    set pr_input_slews {clk 0.30 reset 0.50}
+}
+# 8.6.9 相接 PAD 无独立走线，默认 VR 会高估 RC。布线后才启用，避免 CTS 开销。
+set pr_abut_as_routed true
+
+proc pr_routed_io {} {
+    global pr_input_slews pr_abut_as_routed setup_scenario
+    set_app_options -name extract.abut_as_routed -value $pr_abut_as_routed
+    foreach_in_collection sc [all_scenarios] {
+        current_scenario [get_attribute $sc name]
+        foreach {port slew} $pr_input_slews {
+            set obj [get_ports -quiet $port]
+            if {[sizeof_collection $obj] != 1} {error "Expected one IO port: $port"}
+            set_input_transition $slew $obj
+        }
+    }
+    current_scenario $setup_scenario
+}
+
 ### gate level netlist files
 set dc_outputs "../00_dc/outputs"
 if {[info exists ::env(DC_OUTPUTS)]} {set dc_outputs $::env(DC_OUTPUTS)}
@@ -64,6 +87,13 @@ set itf_tluplus_map         "data/techfile/synopsys_tluplus/1P9M_2TM_ALPA2/tlupl
 # 当前仅有 func 模式。布局与建树以 SS 为主，CTS 后同时检查 FF Hold。
 set setup_scenario func_ss0p99v125c_cmax
 set hold_scenario  func_ff1p21vm40c_cmin
+
+# 06 从 CTS Opt 开始启用 FF，08 延后到 Route Opt。06、07 必须使用相同设置。
+# 延后时整个 FF 场景在优化/布线期间停用，连同该角的电容和转换时间检查。存库前恢复双角。
+# soc_pad_wrapper 首轮 08 回读显示，06 起修的 Setup/Hold TNS 更接近零，但 Hold 违规端点更多。
+set hold_start 06
+if {[info exists ::env(PR_HOLD_START)]} {set hold_start $::env(PR_HOLD_START)}
+if {$hold_start ni {06 08}} {error "PR_HOLD_START must be 06 or 08"}
 
 ### cells type settings
 # filler from big to small

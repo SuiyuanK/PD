@@ -33,12 +33,9 @@ report_utilization > $report_dir/utilization_before.rpt
 # Tie Cell 给固定逻辑输入提供 0 或 1，例如门控的 TE 脚和寄存器的 D 脚。
 # 本库要求经 PULL0/1 的 Z 脚驱动，避免输入直接接 VSS/VDD，提供 ESD 防护。
 # 见 VHSC40 标准单元手册 PDF 第 14 页 PULL0/1 Cells。原始 Liberty 已设下列禁用属性，手册未说明原因。
-# 下方备选命令适用于其他命名的库。本版 *TIE* 会匹配 FILLTIE，不能直接放开。
+# place_insert_ties 在插入时默认开放 HVT PULL0/1，完成后恢复属性。*TIE* 会误选 FILLTIE。
 # HVT/RVT/LVT 的 PULL0/1 的 Z 脚分别为常量 0/1，NDM 中 dont_use 和 dont_touch 均为 true。
 # 出现 OPT-200 时先核对手册与库用途，再在副本试插，复核 TE、D、IE、OEN 及等价性。
-# set_dont_touch [get_lib_cells */*TIE*] false
-# set_attribute [get_lib_cells */*TIE*] dont_use false
-# set_lib_cell_purpose -include {optimization} [get_lib_cells */*TIE*]
 
 
 # 04.1 对照中上限 8 多用 450 个单元，时序无改善。普通和扫描输入统一用 16。

@@ -1,4 +1,5 @@
 # 04_place_opt.tcl 的子步骤，使用当前 block，不单独启动。
+# 06～08 调用 enable_hvt_ties 和 check_post_place_ties，不重复插入 Placement 的 Tie。
 # 仅处理本设计核对过的常量输入。更换库或顶层时先重新清点信号脚与电源域。
 proc place_constant_pins {} {
     set result [get_pins -quiet __NONEXISTENT__]
@@ -159,4 +160,86 @@ proc place_check_ties {snapshot limit report_dir} {
     } reason]
     close $fp
     if {$failed} {error "Tie audit failed: $reason"}
+}
+
+# 06～08 默认允许优化器修复常量连接。VHSC40 的 *TIE* 会误选 FILLTIE。
+# soc_pad_wrapper 06.2 对照（ICC2 T-2022.03，同一份 05 库，关闭 CCD）：
+# OPT-200 从 1 条降至 0 条，Tie 从 2065 增至 2181，最大扇出从 16 降至 15。
+# 12761 个内部负载更换驱动，12937 个负载极性不变，122 个 IO Tie 不变。
+# Setup WNS 从 -0.22371 降至 -0.80777 ns，Hold TNS 从 -3.16836 改善至 -2.97684 ns。
+# 开放 Tie 不保证时序变好。以上为单次 CTS Opt 结果，布线阶段需独立复核。
+proc enable_hvt_ties {limit} {
+    foreach ref {PULL0_12TH40 PULL1_12TH40} value {0 1} {
+        set name scc40nll_vhsc40_hvt/$ref
+        set cell [get_lib_cells $name]
+        set z [get_lib_pins $name/Z]
+        if {[sizeof_collection $cell] != 1 || [sizeof_collection $z] != 1 ||
+            [get_attribute $z function] ne $value} {error "Invalid Tie cell or Z function: $name"}
+        set_dont_touch $cell false
+        set_attribute $cell dont_use false
+        # -include 是追加用途，不会自动清除其他用途。
+        set_lib_cell_purpose -include optimization $cell
+        puts "TIE_ENABLED $name [get_attribute $cell dont_touch] [get_attribute $cell dont_use] [get_attribute $cell valid_purposes]"
+    }
+    foreach opt {opt.tie_cell.max_fanout opt.tie_cell.scan_pin_max_fanout} {
+        set_app_options -name $opt -value $limit
+        puts "TIE_LIMIT $opt [get_app_option_value -name $opt]"
+    }
+}
+
+# 06.1 只查连接，不调用 add_tie_cells。04 清单记录驱动实例，不能用数量相等代替逐脚核对。
+proc check_post_place_ties {baseline limit dir pads} {
+    set fp [open $baseline r]
+    set passed 0
+    while {[gets $fp line] >= 0} {
+        if {[regexp {^LOAD (\S+) (\S+) (\S+)$} $line -> ref driver pin]} {
+            if {[info exists drivers($pin)]} {error "Duplicate baseline pin: $pin"}
+            set drivers($pin) $driver
+            if {[regexp {/(IE|OEN)$} $pin]} {set io_drivers($driver) 1}
+            set expected($pin) [dict get {PULL0_12TH40 VSS PULL1_12TH40 VDD} $ref]
+        }
+        if {[regexp {^PASS cells=([0-9]+) io_cells=([0-9]+) pins=([0-9]+)} $line -> count nio total]} {
+            set passed 1
+        }
+    }
+    close $fp
+    if {!$passed || !$total || $total != [array size expected]} {error "Incomplete Tie baseline: $baseline"}
+    # VHSC40 当前设计只允许电源和井引脚直接接电源轨。换库时复核引脚名。
+    foreach {rail allowed} {VDD {VDD VNW} VSS {VSS VPW}} {
+        set pins [get_pins -physical_context -of_objects [get_nets $rail]]
+        if {![sizeof_collection $pins]} {error "No pins on $rail"}
+        foreach name [lsort -unique [get_attribute $pins name]] {
+            if {$name ni $allowed} {error "Review direct connection to $rail: $name"}
+        }
+    }
+    foreach ref {PULL0_12TH40 PULL1_12TH40} value {0 1} {
+        set z [get_lib_pins scc40nll_vhsc40_hvt/$ref/Z]
+        if {[sizeof_collection $z] != 1 || [get_attribute $z function] ne $value} {error "Review $ref/Z"}
+    }
+    set ties [get_cells -physical_context -filter {ref_name =~ PULL*}]
+    # 允许内部 Tie 重分组。IO 仍按 04 固定到原驱动，禁止内部负载混接 IO Tie。
+    if {[array size io_drivers] != $nio} {error "Review 04 IO Tie mapping"}
+    set reassigned 0
+    foreach_in_collection cell $ties {
+        set cn [get_object_name $cell]
+        set net [get_nets -physical_context -of_objects [get_pins -physical_context $cn/Z]]
+        if {[sizeof_collection $net] != 1 ||
+            [sizeof_collection [get_pins -physical_context -of_objects $net -filter {direction == out}]] != 1} {
+            error "Review Tie driver: $cn"
+        }
+        foreach_in_collection p [get_pins -physical_context -of_objects $net -filter {direction == in}] {
+            set pin [get_object_name $p]
+            if {![info exists drivers($pin)]} {error "Unexpected Tie load: $pin"}
+            if {[regexp {/(IE|OEN)$} $pin]} {
+                if {$drivers($pin) ne $cn} {error "IO Tie driver changed: $pin"}
+            } elseif {[info exists io_drivers($cn)]} {
+                error "Internal load on IO Tie: $pin"
+            } elseif {$drivers($pin) ne $cn} {
+                incr reassigned
+            }
+        }
+    }
+    puts "TIE_AUDIT baseline=$count current=[sizeof_collection $ties] reassigned=$reassigned"
+    # 复用 04 的极性、负载遗漏、扇出、摆放及 PAD 状态检查。
+    place_check_ties [list [array get expected] $pads $nio] $limit $dir
 }

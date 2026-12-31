@@ -93,6 +93,30 @@ def prepare(text, remove, tcl):
     return "".join(result)
 
 
+def align_soc(text):
+    """只适配当前 DC 导出的同源分频器和 256 对 RO 时钟，结构变化先复核。"""
+    div = "u_soc_top_ASIC_u_clk_divider_100m"
+    pin = f"[get_pins {div}/clk_33m]"
+    clock = (f"create_generated_clock {pin}  -name cpu_clk  "
+             f"-source [get_pins {div}/clk_in]  -edges {{1 3 7}}")
+    # 8.6.12 层级输出漏计首级时钟树延迟，定义点移至寄存器 Q，边沿不变。
+    edits = {clock: clock.replace(pin, f"[get_pins {div}/clk_33m_reg/Q]")}
+    # 仅 RO -> sys 使用 0/10 ns 数据预算。反向、AXI 和 UART 例外不动。
+    # 忽略该方向时钟延迟不等于异步采样安全，仍需单独做 CDC 检查。
+    ro = " ".join(f"[get_clocks {prefix}{i}]" for i in range(256)
+                  for prefix in ("ro_", "ro_div4_"))
+    tail = f"  -from [list {ro}]  -to [get_clocks sys_clk]"
+    for cmd in ("set_min_delay 0", "set_max_delay 10"):
+        edits[cmd + tail] = cmd + " -ignore_clock_latency" + tail
+    lines = text.split("\n")
+    for old, new in edits.items():
+        if lines.count(old) != 1 or new in lines:
+            raise ValueError(f"soc_pad_wrapper 约束不唯一或已变化，复核 {old[:64]}")
+        lines[lines.index(old)] = new
+    print("soc_pad_wrapper: cpu_clk -> clk_33m_reg/Q，RO -> sys_clk 0/10 ns 忽略时钟延迟")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("input", nargs="?", type=Path, help="原始 SDC 路径")
@@ -134,6 +158,8 @@ def main():
         remove.discard("set_ideal_network")
     print(f"输入 {src.resolve()}\n输出 {dst.resolve()}")
     converted = prepare(text, remove, Tcl())
+    if src.stem == "soc_pad_wrapper":
+        converted = align_soc(converted)
     if args.dry_run or not (args.write or args.output):
         print("仅预览，未写入文件")
         return

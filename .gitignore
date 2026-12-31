@@ -37,6 +37,12 @@ doc/PPT/*
 02_pr/nlib/*.nlib/*
 02_pr/rpts/power_routing/
 02_pr/rpts/place_opt/
+02_pr/rpts/cts/
+02_pr/rpts/cts_opt/
+02_pr/rpts/route/
+02_pr/rpts/route_opt/
+02_pr/rpts/chipfinish/
+02_pr/outputs/
 02_pr/icc2_command.log
 02_pr/icc2_output.txt
 02_pr/Synopsys_stack_trace_*.txt
