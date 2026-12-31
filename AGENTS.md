@@ -4,7 +4,7 @@
 
 Tcl/Shell 驱动的数字 IC 后端参考流程（DC / Formality / ICC2 / PrimeTime / StarRC / Calibre / RedHawk）。**不是软件工程**：根目录没有 build、lint、CI 或测试命令，验证方式是运行最小受影响阶段并检查工具日志与产物。
 
-检出内容**不能端到端跑通**：各阶段属于不同项目（`00_dc` 至 `03_fm_post_pr` 默认 `soc_pad_wrapper`；`eco`、`04_pt`、`05_pv`、`06_power` = `image_icb`）。跨阶段前先统一顶层模块、网表/SDC/SVF/DEF/GDS/SPEF 文件名、库、角点和上下游路径。绝对路径和设计名都是配置，不是默认值。
+检出内容**不能端到端跑通**：这套流程最初用于同一个嵌赛项目，后来按其他设计的需求分阶段复用，目前各阶段的配置尚未统一（`00_dc` 至 `03_fm_post_pr` 默认 `soc_pad_wrapper`；`eco`、`04_pt`、`05_pv`、`06_power` = `image_icb`）。跨阶段前先统一顶层模块、网表/SDC/SVF/DEF/GDS/SPEF 文件名、库、角点和上下游路径。绝对路径和设计名都是配置，不是默认值。
 
 流程细节以 [README.md](README.md) 为准。一般学习笔记与脚本冲突时以脚本为准。
 
