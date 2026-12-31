@@ -3,6 +3,12 @@ set_host_options -max_cores [getenv DC_CORES]
 report_host_options
 set TOPDIR [pwd]
 set TOP_MODULE [getenv TOP_MODULE]
+# DC X-2025.06-SP4 手册中该变量默认 false。两阶段均在加载库前打开，
+# 使综合与时序报告检查库内已有的异步复位恢复/移除弧。其他设计按各自模式决定。
+if {$TOP_MODULE eq "soc_pad_wrapper"} {
+    set_app_var enable_recovery_removal_arcs true
+    puts "DC enable_recovery_removal_arcs=[get_app_var enable_recovery_removal_arcs]"
+}
 set rtlDir [getenv rtlDir]
 set reportsDir "$TOPDIR/rpts"
 set outputsDir "$TOPDIR/outputs"

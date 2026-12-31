@@ -5,8 +5,10 @@ create_clock -name ref_clk -period 10.0 [get_ports clk]
 
 set div_inst "u_soc_top_ASIC/u_clk_divider_100m"
 set div_clk_in [get_pins ${div_inst}/clk_in]
-set sys_pin [get_pins ${div_inst}/clk_50m]
-set cpu_pin [get_pins ${div_inst}/clk_33m]
+# 从触发器 Q 建生成时钟。层级输出与 Q 之间可能插入时钟树单元，
+# 旧 CPU 定义点曾漏算首级延迟。DC 展开后和映射后均需核对时钟源。
+set sys_pin [get_pins ${div_inst}/clk_50m_reg/Q]
+set cpu_pin [get_pins ${div_inst}/clk_33m_reg/Q]
 foreach pin [list $div_clk_in $sys_pin $cpu_pin] {
     if {[sizeof_collection $pin] != 1} {
         error "Missing or ambiguous clock pin under $div_inst"
@@ -69,37 +71,38 @@ foreach {puf_from puf_to} [list $puf_clks [get_clocks sys_clk] [get_clocks sys_c
 
 set_clock_latency 0.8 [all_clocks]
 
-set_drive 0	            [get_ports "$Rst_list"]
-set_drive 0 	        [get_ports "$Clk_list"]
+# PAD 外部边沿假设与 PR 一致，避免 set_drive 0 和固定输入转换时间同时建模。
+# set_clock_transition 单独描述理想时钟树。CTS 后核对传播时钟的实际边沿。
+set_input_transition 0.30 [get_ports $Clk_list]
+set_input_transition 0.50 [get_ports $Rst_list]
 
 set_dont_touch_network  [all_clocks]
 set_ideal_network       [get_ports "$Clk_list"]
 set_ideal_network -no_propagate [get_nets -of [get_pins ${div_inst}/clk_50m]]
 set_ideal_network -no_propagate [get_nets -of [get_pins ${div_inst}/clk_33m]]
 
-set_dont_touch_network               [get_ports "$Rst_list"]
-set_ideal_network       [get_ports "$Rst_list"]
-
-
-set_false_path -from [get_ports "$Rst_list"]
-# case_analysis
-set_case_analysis 0 [get_ports "$Rst_list"]
+# reset 高有效，直接异步复位分频器和 u_rst_sys，u_rst_cpu 由 sys_resetn 驱动。
+# 不再理想化或冻结外部复位网，不对整个端口设置 false path 或 case_analysis。
+# 缺少板级释放相位，暂用相对 ref_clk 上升沿 0 ns 的单点检查，覆盖 min/max。
+# 这无法证明任意相位下的异步释放安全，尤其要复核分频器的 recovery/removal。
+set_input_delay -clock ref_clk 0.0 [get_ports $Rst_list]
 #****************************************************
 
 
-set input_ports [all_inputs]
-set data_inputs [remove_from_collection $input_ports [get_ports "$Clk_list"]]
+set data_inputs [remove_from_collection [all_inputs] [get_ports "$Clk_list"]]
 set data_inputs [remove_from_collection $data_inputs [get_ports "$Rst_list"]]
 set output_ports [all_outputs]
 
-# 教学假设，非板级规格。PBS4RN/PAD 自身 3.824 pF，库最小总负载 9.824 pF。
+# 工程假设，非板级规格。PBS4RN/PAD 自身 3.824 pF，库最小总负载 9.824 pF。
 # 外接负载取模型下限，数据输入用固定转换时间，避免把片内 PAD 当作板外驱动。
 set io_load_pf 6.0
 set io_input_slew_ns 0.5
-set_max_fanout 10 $input_ports
+# 沿用 10 个库 fanout load 的数据端口预算，仅作用于输入及双向数据端口。
+# 时钟由 CTS 处理，复位单独检查。不能把该值理解为全设计最多 10 个接收引脚。
+set_max_fanout 10 $data_inputs
 set_load $io_load_pf $output_ports
 set_input_transition $io_input_slew_ns $data_inputs
-puts "Teaching assumptions: external load $io_load_pf pF, input transition $io_input_slew_ns ns"
+puts "External IO assumptions: external load $io_load_pf pF, input transition $io_input_slew_ns ns"
 
 #****************************************************
 

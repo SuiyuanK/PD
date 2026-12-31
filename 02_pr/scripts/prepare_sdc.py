@@ -40,9 +40,9 @@ PR = Path(__file__).resolve().parents[1]
 # 让 ICC2 可在布局阶段优化 reset 等高扇出网络。时钟定义及生成时钟约束保留。
 # 若流程需暂时保留理想网络，使用 --keep-ideal-network 并明确解除约束的阶段。
 # 默认注释所有顶层 set_case_analysis。接入新设计时，按时序场景逐项核对需要保留的常量。
-# 以 soc_pad_wrapper 为例，当前网表未插入扫描链，SDC 中唯一的 set_case_analysis
-# 将 reset 固定为 0（无效电平）。注释后外部 reset 仍有 set_false_path，
-# 需单独核对复位释放的 recovery/removal 覆盖。
+# soc_pad_wrapper 旧版 SDC 将 reset 固定为 0（无效电平）。注释后仍有
+# set_false_path，需单独核对复位释放的 recovery/removal 覆盖。
+# 新版从 DC 端移除这两项，保留 reset 输入延迟，不能混用旧版约束。
 # 扫描测试属于 DFT。若有扫描链、时钟选择或其他模式常量，先用
 # --keep-case-analysis 保留原约束，再按各模式的测试协议核对或重设。
 # 例如高有效 scan_en 在功能模式为 0，Scan Shift 为 1，Scan Capture 通常为 0。
@@ -96,11 +96,27 @@ def prepare(text, remove, tcl):
 def align_soc(text):
     """只适配当前 DC 导出的同源分频器和 256 对 RO 时钟，结构变化先复核。"""
     div = "u_soc_top_ASIC_u_clk_divider_100m"
-    pin = f"[get_pins {div}/clk_33m]"
-    clock = (f"create_generated_clock {pin}  -name cpu_clk  "
-             f"-source [get_pins {div}/clk_in]  -edges {{1 3 7}}")
     # 8.6.12 层级输出漏计首级时钟树延迟，定义点移至寄存器 Q，边沿不变。
-    edits = {clock: clock.replace(pin, f"[get_pins {div}/clk_33m_reg/Q]")}
+    # 新 DC 直接从 Q 建钟。兼容旧版层级输出，逐个检查主源、边沿和唯一性。
+    lines = text.split("\n")
+    for name, signal, waveform in (("cpu_clk", "clk_33m", "-edges {1 3 7}"),
+                                   ("sys_clk", "clk_50m", "-divide_by 2")):
+        target = f"[get_pins {div}/{signal}_reg/Q]"
+        legacy = f"[get_pins {div}/{signal}]"
+        suffix = f" -name {name} -source [get_pins {div}/clk_in] {waveform}"
+        indices = [i for i, line in enumerate(lines)
+                   if re.match(r"^\s*create_generated_clock\s", line)
+                   and re.search(rf"\s-name\s+{name}(?=\s|$)", line)]
+        if len(indices) != 1:
+            raise ValueError(f"{name} 应有且仅有一个生成时钟定义")
+        i = indices[0]
+        clock = " ".join(lines[i].split())
+        if clock == f"create_generated_clock {legacy}{suffix}":
+            lines[i] = lines[i].replace(legacy, target, 1)
+            print(f"{name} 旧版定义点迁移至 {target}")
+        elif clock != f"create_generated_clock {target}{suffix}":
+            raise ValueError(f"{name} 定义点、源或波形已变化，请复核")
+    edits = {}
     # 仅 RO -> sys 使用 0/10 ns 数据预算。反向、AXI 和 UART 例外不动。
     # 忽略该方向时钟延迟不等于异步采样安全，仍需单独做 CDC 检查。
     ro = " ".join(f"[get_clocks {prefix}{i}]" for i in range(256)
@@ -108,12 +124,11 @@ def align_soc(text):
     tail = f"  -from [list {ro}]  -to [get_clocks sys_clk]"
     for cmd in ("set_min_delay 0", "set_max_delay 10"):
         edits[cmd + tail] = cmd + " -ignore_clock_latency" + tail
-    lines = text.split("\n")
     for old, new in edits.items():
         if lines.count(old) != 1 or new in lines:
             raise ValueError(f"soc_pad_wrapper 约束不唯一或已变化，复核 {old[:64]}")
         lines[lines.index(old)] = new
-    print("soc_pad_wrapper: cpu_clk -> clk_33m_reg/Q，RO -> sys_clk 0/10 ns 忽略时钟延迟")
+    print("soc_pad_wrapper: cpu_clk、sys_clk 定义在分频寄存器 Q，RO -> sys_clk 0/10 ns 忽略时钟延迟")
     return "\n".join(lines)
 
 

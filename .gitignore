@@ -1,25 +1,18 @@
-# 00_dc/*
-# 01_fm_post_dc/*
-# 02_pr/*
-# 03_fm_post_pr/*
-# 04_pt/*
-# 05_pv/*
-# 06_power/*
-# 07_signoff_check/*
-# others/*
-# eco/*
 doc/PPT/*
+.vscode/*
 
-.vscode/settings.json
-
+00_dc/alib-52/*
 00_dc/data/lib/*.db
+00_dc/logs/*.log
+00_dc/outputs/*
+00_dc/rpts/*
 00_dc/WORK/*
 00_dc/command.log
 00_dc/default.svf
-00_dc/alib-52/*
-00_dc/rpts/*
-00_dc/outputs/*
-00_dc/logs/*.log
+
+
+
+
 
 01_fm_post_dc/data/lib/*.db
 01_fm_post_dc/log/*.log
@@ -82,3 +75,4 @@ tmp/*
 
 
 
+pr_result/*

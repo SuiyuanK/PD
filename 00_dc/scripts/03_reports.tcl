@@ -10,6 +10,14 @@ report_constraint   -nosplit -all_violators >   ${reportsDir}/${TOP_MODULE}.cons
 report_timing       -nosplit >                  ${reportsDir}/${TOP_MODULE}.timing.rpt
 report_timing -delay min -nosplit -significant_digits 5 > ${reportsDir}/hold.rpt
 report_timing -delay max -nosplit -significant_digits 5 > ${reportsDir}/setup.rpt
+# 高有效外部复位的下降沿对应释放。检查是否真正报告 recovery/removal，
+# 空报告不能视为通过。同步器输出另起路径，仍需结合全设计时序检查。
+if {$TOP_MODULE eq "soc_pad_wrapper"} {
+    foreach delay {max min} {
+        report_timing -fall_from [get_ports reset] -delay_type $delay -max_paths 10 -nosplit \
+            -significant_digits 5 > ${reportsDir}/reset_release_$delay.rpt
+    }
+}
 report_qor > ${reportsDir}/qor.rpt
 report_area -hierarchy > ${reportsDir}/area_hierarchy.rpt
 report_clock_gating > ${reportsDir}/clock_gating.rpt
