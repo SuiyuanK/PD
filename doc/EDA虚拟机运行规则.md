@@ -2,7 +2,7 @@
 
 > **个人环境说明**　这台虚拟机由我自行配置。若你也想使用这套流程，请自行搭建虚拟机，配置 EDA 工具及许可证、SSH、共享目录和启动服务。下文的路径、服务名、快照编号及磁盘修复步骤仅适用于我的环境。请按自己的配置调整，尤其不要直接照搬快照回退或磁盘修复命令。
 
-更新于 2026-12-26，适用于 CachyOS 宿主机上的 VMware Workstation 虚拟机 `EDA_CentOS7.9`。
+更新于 2027-01-01，适用于 CachyOS 宿主机上的 VMware Workstation 虚拟机 `EDA_CentOS7.9`。
 
 - 虚拟机配置文件：`/run/media/vv/Data/Virtual Machines/EDA_CentOS_7.9/CentOS7.9.vmx`
 - 当前快照：只保留快照 `0`（`vmrun -T ws listSnapshots` 显示 `0`），由用户自行决定何时回退，Agent 不执行快照回退
@@ -25,7 +25,7 @@
    vmrun -T ws list
    ```
 
-   本机服务文件为 `~/.config/systemd/user/eda-centos79.service`，只启动上述虚拟机，采用 `nogui`。无需 enable。先确认 Data 盘已挂载且 PD 项目的 `tmp/` 存在。普通桌面终端仍可手动执行 `vmrun -T ws start "$VMX" nogui`。Codex 直接启动若报 -19，先查 `NoNewPrivs` 和用户服务，不要盲目改 vmware-vmx 权限。
+   本机服务文件为 `~/.config/systemd/user/eda-centos79.service`，只启动上述虚拟机，采用 `nogui`。无需 enable。先确认 Data 盘已挂载且 PD 项目的 `tmp/` 存在。普通桌面终端仍可手动执行 `vmrun -T ws start "$VMX" nogui`，但会跳过[宿主机音频避让与恢复](#宿主机音频避让与恢复)。Codex 直接启动若报 -19，先查 `NoNewPrivs` 和用户服务，不要盲目改 vmware-vmx 权限。
 
    服务 active 只说明启动进程还在运行。2026-12-26 第二次实测全程无 GUI，约 104 秒后 VMware Tools 就绪。冷启动先等待，间隔数秒重试，约 4 分钟仍未就绪时检查日志和控制台，不重复启动。执行 EDA 前确认以下检查通过：
 
@@ -44,6 +44,33 @@
    ```
 
 3. 关机后用户服务应自动回到 `inactive`。按规则 4 检查 `vmware-vmx` 已退出。如需停止 VMware 系统服务，按规则 4 的 `sudo systemctl stop ...` 操作（需要管理员密码）。
+
+## 宿主机音频避让与恢复
+
+本机曾在 VMware 高负载期间出现内置扬声器空闲后首音卡顿。一次静音对照中，原配置、临时避让、恢复原配置三轮的 Speaker ERR 分别增加 34、0、22。该结果支持继续采用 CPU 避让，实际听感和长期性能仍需单独验证。测试用的 CPU 编号不作为固定配置。
+
+### 启动与退出
+
+- 用 `systemctl --user start eda-centos79.service` 冷启动。本机的 `50-audio-cpu.conf` 通过 `ExecStartPre` 和 `ExecStopPost` 调用相邻 TMP 工程的 `scripts/linux/tools/eda-audio-cpu.py`。直接用 GUI 或 `vmrun` 冷启动会绕过钩子。服务启动后可打开 GUI 查看版图。
+- 启动时只采样一次 PipeWire、WirePlumber 和 PipeWire-Pulse 的实时 `data-loop.*` 线程。本机曾采到四条，数量随环境变化。脚本把这些线程最近运行的逻辑 CPU 合并为共享范围。若只有一个，就补入编号最近且各线程共同允许的另一个 CPU。每条音频线程在原有权限内至少可用两个 CPU，VMware 避开整个共享范围。
+- 服务已有显式 CPU 限制、采样失败、音频线程无法共享至少两个 CPU 或 VMware 无剩余 CPU 时，跳过避让。虚拟机仍可启动。运行期间没有后台监控，重启音频服务后要重新核对线程范围。
+- **服务退出并确认恢复前，保留 PD 根目录下的 `tmp/eda-centos79.service-<调用 ID>.json`。** 文件记录原始亲和性和本次限制。正常关机后，退出钩子恢复身份及亲和性仍匹配的线程，仅清除与本次设置一致的 VMware 限制。外部调整和重建的线程保持原状。恢复失败时保留状态文件排查。
+
+### 如何核验
+
+在宿主机启动后、用户管理器重载后和关机后执行以下只读命令。
+
+```bash
+journalctl --user -u eda-centos79.service -b --no-pager | grep 'EDA audio:'
+systemctl --user show eda-centos79.service -p AllowedCPUs -p EffectiveCPUs
+ps -eLo pid,tid,psr,rtprio,comm | grep -E 'data-loop|vmx-vcpu'
+# 将 1234 替换为上面查到的线程 TID，核对允许范围
+taskset -pc 1234
+```
+
+对照最近一次启动日志里的 `shared CPUs` 和 `VMware CPUs`，确认运行中的 `EffectiveCPUs` 及 vCPU 线程允许范围与音频范围没有交集。`PSR` 只表示最近运行的 CPU。关机后核对恢复日志及原线程允许范围，确认本次临时限制已清除。
+
+本机 systemd 263 上曾复现用户管理器重载清除直接写入的 `cpuset.cpus`。因此脚本通过 `systemctl --user set-property --runtime` 设置 `AllowedCPUs`。临时服务连续重载三次后限制仍有效，正常退出和模拟异常退出均完成清理。该测试未覆盖宿主机突然断电。详细对照见本机相邻 TMP 工程的 `VMware维护/EDA虚拟机音频卡顿交接.md` 和 `修复记录.md`。
 
 ## 1. 按需启动：只有本机没有所需 EDA 软件时才打开
 

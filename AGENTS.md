@@ -25,6 +25,7 @@ Tcl/Shell 驱动的数字 IC 后端参考流程（DC / Formality / ICC2 / PrimeT
 
 - **按需启动**：只有需要本机未安装的 EDA 软件（例如 FM、ICC2）时才启动虚拟机；本机已有工具优先在本机运行，不要常开虚拟机待命。
 - **无 GUI 启动**：先用 `vmrun -T ws list` 确认状态。关机时 Codex 优先用 `systemctl --user start eda-centos79.service`，等待 SSH 和 Linux_D 共享目录就绪。可随时打开 VMware 查看桌面。使用 `vmrun -T ws stop ... soft` 正常关机，不用 systemctl stop。如用户手动回退遇到文件占用，见 [EDA 虚拟机运行规则](doc/EDA虚拟机运行规则.md)。
+- **宿主机音频避让**。用上述用户服务冷启动，直接通过 GUI 或 `vmrun` 冷启动会绕过音频钩子。启动后核对本次 `EDA audio:` 日志和 `EffectiveCPUs`。服务退出并确认恢复前，清理 `tmp/` 时必须保留 `tmp/eda-centos79.service-*.json`，否则无法自动恢复线程亲和性。详见[音频避让与恢复](doc/EDA虚拟机运行规则.md#宿主机音频避让与恢复)。
 - **SSH 与共享文件夹**：`ssh eda_centos79` 连接到 `master@192.168.57.10`（主机名 `icpc`）；共享文件夹 `Linux_D` 对应宿主机 Data 盘 `/run/media/vv/Data`，客户机内通常为 `/mnt/hgfs/Linux_D`。需要保留的工程、结果、日志必须先放入 `Linux_D` 或通过 SSH 传回宿主机；回退快照会丢弃虚拟机内部磁盘上的改动。
 - **阶段验收**：每阶段结束，在虚拟机 `master` 的 `$(xdg-user-dir DESKTOP)/验收.txt` 更新该阶段的验收命令。每次新增或更新记录时，将最新记录放在文件标题下方第一条，其余记录按更新时间从新到旧排列。按阶段分段保留历史和用户笔记，区分终端与工具命令，列出结果路径、检查重点和未解决项。只读查看，避免重跑或覆盖结果。关机前核对文本。
 - **任务结束**：只正常关机，确认 `vmrun -T ws list` 不再显示本机。快照由用户自行回退，Agent 不执行回退（含故障修复后）。退出 VMware 主窗口、托盘和 `vmware-vmx`；如需彻底关闭 VMware 后台服务，再执行 `sudo systemctl stop vmware-networks vmware-usbarbitrator`（下次使用前用 `systemctl start` 恢复，不要 `disable`）；`vmware-networks`、`vmware-usbarbitrator` 未停止也没关系，虚拟机关机且 `vmware`/`vmware-tray`/`vmware-vmx` 已退出时它们不会读写虚拟机文件。不要删除快照 `0` 或基础虚拟盘，也不要长期保留其他快照。
