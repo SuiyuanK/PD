@@ -46,6 +46,12 @@ puts "FM inputs: $TOP_MODULE, $reference_netlist -> $implementation_netlist, [ll
 if {$::env(FM_CHECK_ONLY) eq "1"} { exit 0 }
 
 set_app_var synopsys_auto_setup true
+# PR 后 FM（U-2022.12-SP1）。04 place_opt 将 128 路 PUF 投票计数门控合为 1 路。
+# 在验证模型中还原时钟与使能关系，检查下游寄存器。门控锁存器不再独立比较。
+# 换设计时核对 Clock-gate LAT 和 DFF 统计，不能按未匹配数量直接豁免。
+# 对照实验可用下行替换 reverse_gating，两者同时设置时 reverse_gating 优先。
+# set_app_var verification_clock_gate_hold_mode low
+set_app_var verification_clock_gate_reverse_gating true
 # 两侧共用 TT 逻辑库，避免仅在参考侧重复加载 data/verilog 下的仿真模型。
 read_db $fm_libs
 read_verilog -r $reference_netlist
