@@ -132,7 +132,10 @@ report_timing -nosplit -transition_time -capacitance -input_pins -nets -derate \
               > $report_dir/report_timing.data.rpt
 report_utilization > $report_dir/report_utilization.rpt
 report_congestion -rerun_global_router > $report_dir/report_congestion.rpt ;#gui Global Route Congestion > blue is good    cell desnsity   hierarchy
-report_constraint -all_violators > $report_dir/constraints.rpt
+# 04 只有 SS Setup 场景。直接用 -all_violators 还会查询 Hold，触发 UIC-058/057。
+# 保留 Setup、电气和时钟规则检查。min_capacitance 是电气检查，与 Hold 的 min_delay 分开。
+report_constraints -all_violators -max_delay -max_transition -max_capacitance \
+    -min_capacitance -min_pulse_width -min_period > $report_dir/constraints.rpt
 check_timing > $report_dir/check_timing.rpt
 puts "UNPLACED [sizeof_collection [get_cells -physical_context -filter {physical_status == unplaced}]]"
 cd $place_start_dir
