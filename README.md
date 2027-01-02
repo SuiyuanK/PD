@@ -52,23 +52,24 @@ RTL
 
 近期，我让 GPT-6.3 Astra 用我原先写的脚本，从 DC 综合到 ICC2 Chip Finish 重新跑了一遍流程。AI 根据各阶段的日志和报告，对这套脚本做了一轮整体优化，重点改进了 RTL 文件清单生成、时序约束、工艺库与角点配置、脚本模块划分以及各阶段的结果检查。
 
-**目前进度（2026-12-31）**
+**目前进度（2027-01-02）**
 
-- 上一轮已通过综合后 Formality 验证，完成 ICC2 09 Chip Finish 并独立回读了版图库。PR 后 Formality 仅完成输入检查，完整库图形合并和后续签核仍待完成。
-- 随后，AI 按我的要求调整了时序约束，并用新约束重新完成了全芯片 DC 综合。下一步是用新网表重做综合后 Formality 验证，再从 ICC2 01 到 09 连续跑一遍，检查优化后的脚本能否从头跑通。
+新约束下的全芯片 DC 综合、综合后 Formality 验证和 ICC2 01～09 已完成。Formality 报告 `Verification SUCCEEDED`，224,987 个比较点通过。AI 已将本轮结果更新到本地 `02_pr/`，逐库打开了正式版 01～09，并确认参考库均从正式目录加载。
 
-下表保留**上一轮使用旧约束的本地实测结果**，供对照。新一轮综合结果未列入表中。最差 slack 统一换算为 ps，DC 和 ICC2 使用的时序模型不同。
+下表列出本轮最差时序裕量。DC 和 ICC2 的时序模型不同，08、09 取正式版图库独立回读结果。
 
 | 阶段 | Setup（ps） | Hold（ps） | 验收记录 |
 |---|---:|---:|---|
-| DC 全芯片综合 | +0.53 | −146.58 | 301 条 Hold 违规路径，未约束端点 0，256 个环路需按 PUF 实例核对 |
-| 08 Route Opt 独立回读 | +11.415 | +21.162 | Setup、Hold 违规端点均为 0，FF 最小电容违规 120 条 |
-| 09 Chip Finish 独立回读 | +6.226 | +20.267 | Setup、Hold 违规端点均为 0，电气违规网络 264 条 |
+| DC 全芯片综合 | +0.030 | −1092.670 | 201 条 Hold 违规路径，未约束端点 0，256 个环路需按 PUF 实例核对 |
+| 08 Route Opt | +2.074 | +0.039 | Setup、Hold 违规端点均为 0，电气违规网络 153 条 |
+| 09 Chip Finish | +0.990 | +0.258 | Setup、Hold 违规端点均为 0，电气违规网络 283 条 |
 
-- 综合后 Formality 日志显示 `Verification SUCCEEDED`，224,987 个比较点通过。PR 后仅完成输入检查。
-- 09 的布局合法性、ICC2 布线 DRC、天线、开路、短路及 PG 浮空检查均为 0。SS 最大电容违规 99 条、最大转换时间违规 45 条，FF 最小电容违规仍有 120 条。ICC2 几何检查不能替代 Calibre DRC/LVS。
 - 设计采用 40 nm、`1P9M_2TM_ALPA2`，Die 为 2208 × 2208 µm，Core 为 1596 × 1596 µm。122 个信号 PAD、48 个电源及地 PAD。当前版本用寄存器实现片内存储，没有 SRAM 硬宏。
-- 08 接收了多轮优化后的检查点。09 在保存后修正了层映射文本格式并重新导出。两级均从正式路径独立回读过。最终脚本尚未从 01 到 09 连续回归，常规 08 也不会自动重放本轮指定实例的 ECO。
+- AI 在 08 做了多轮布线优化和局部 ECO。09 最后将共用单元 `U18429` 从 HVT 换为同尺寸 LVT，消除了 `ext_ram_data[31:28]` 的 4 个 Setup 违规，未放宽约束。默认脚本不会自动重放这些针对具体实例的调整。
+- 09 的布局合法性、ICC2 布线 DRC、天线、开路、短路及 PG 浮空检查均为 0。SS 最大电容违规 127 条、最大转换时间违规 37 条，FF 最小电容违规 120 条。扣除重复的 1 条网，共 283 条网待 PrimeTime 复核。
+- AI 将建库流程合并为 [build_ndm.tcl](02_pr/data/lib/ndm/build_ndm.tcl)。新脚本在独立目录生成了 10 个 NDM，131 个时序视图的源 DB 名称和 PVT 参数与正式库一致。ICC2 链接当前网表后，SS、FF 两个场景的 `report_pvt` 均无不匹配。验证期间保留了原正式参考库。
+
+**下一步**按[后续交接](#后续交接)复制 09 到独立 ECO 工作库，先做 PR 后 Formality，再用 StarRC 提取寄生参数并运行 PrimeTime。当前时序裕量很小，仍需签核复查。完整 Calibre DRC/LVS 还需匹配 9MT_2TM 的 IO GDS，本地只有 7MT_1TM 版本。
 
 ### 运行后查看本地结果
 
@@ -79,6 +80,8 @@ cat 00_dc/rpts/qor_summary.rpt
 grep -E 'Verification (SUCCEEDED|FAILED)|Passing compare points' 01_fm_post_dc/log/fm.log
 cd 02_pr
 python3 -B scripts/qor_summary.py --stage 08 09
+# 本轮正式库复核报告单独保存，08 的常规汇总只读取主会话结果。
+grep '^Design  ' logs/rebind/official/{08,09}.qor
 ls -lh outputs/
 ```
 
@@ -238,7 +241,7 @@ PR_CHECK_ONLY=1 tclsh scripts/01_import_netlist.tcl
 
 - [PAD 脚本](02_pr/scripts/pad.tcl) 保留人工顺序。切换设计先读 [宏单元摆放指南](doc/macro_placement.md) 和 [电源 PAD 数量估算及摆放](doc/power_pad_estimation.md)。有宏时重新核对坐标、朝向、引脚通道和阻塞区。旧 FFT 坐标不适用于当前设计。
 - 当前 V5-A 方案有 4 个 PVDD1RN 和 4 个 PVSS1RN。前者从 M2～M5 引出，后者从 M2、M3 引出。每层 4 根 4.5 µm 短线，中心距 5 µm，汇流后左右用 TM1、上下用 TM2 的 9 µm 主干接 Core Ring。IO 域独立供电。先建 Mesh 再按实际空隙落线。左侧 1.68 µm 偏移只适用于这一版 PAD。检查 PORT、OBS、同网过孔和电流分配。
-- [Tie 脚本](02_pr/scripts/04_tie_cells.tcl) 用 HVT PULL0/PULL1 驱动常量，限制扇出 16。FILLTIE 是 Tap Cell，用于井和衬底连接。不要用 `*TIE*` 选择常量驱动。后续允许内部重新分组，保留 04 的 `rpts/place_opt/tie_cells.rpt` 逐脚复查 IO。08 回读配套检查为 2181 个 Tie、12937 个负载、最大扇出 15。
+- [Tie 脚本](02_pr/scripts/04_tie_cells.tcl) 用 HVT PULL0/PULL1 驱动常量，限制扇出 16。FILLTIE 是 Tap Cell，用于井和衬底连接。不要用 `*TIE*` 选择常量驱动。后续允许内部重新分组，保留 04 的 `rpts/place_opt/tie_cells.rpt` 逐脚复查 IO。本轮 08 检查到 2,176 个 Tie、12,937 个负载，最大扇出 16。
 - 建树前曾出现分频器 Q 同时驱动大扇出时钟和反馈而使负载严重高估。用临时理想网做敏感性对照后，正式实现保留 RTL 和原约束，建树后再查反馈。只看建树前 WNS 容易误判。
 
 ### CTS 与 Hold 修复
@@ -291,7 +294,11 @@ HVT 组新增电气违规，RVT 组 SS 总功耗只降低约 0.005%，均未采�
 
 ### Chip Finish 填充与回读
 
-先插入 Decap，立即连接 PG，清理冲突后做 ECO 布线，再插普通 Filler 并重连 PG。279,129 个 Decap 中，先连 PG 后删除 1,137 个，旧顺序删除 273,902 个。日志只列前 50 个删除实例，按汇总和 DEF 核对。没有对应宏时记录 VDDCE、VDDPE、VSSE 的命中数，避免向连接命令传空集合。换用宏时必须复核供电脚。
+先插入 Decap，立即连接 PG，清理冲突后做 ECO 布线，再插普通 Filler 并重连 PG。本轮 09 独立回读统计到 276,800 个 Decap 和 432,933 个普通 Filler。
+
+**旧约束下的填充对照实验**
+
+以下数据来自上一轮版图，仅用于比较填充顺序和类型的影响。279,129 个 Decap 中，先连 PG 后删除 1,137 个，旧顺序删除 273,902 个。日志只列前 50 个删除实例，按汇总和 DEF 核对。没有对应宏时记录 VDDCE、VDDPE、VSSE 的命中数，避免向连接命令传空集合。换用宏时必须复核供电脚。
 
 最终 277,992 个 Decap 和 437,075 个 Filler 分别占行面积约 29.18% 和 8.30%。按 LEF 实际尺寸折算，共覆盖 2,990,502 个可填位置。填满空位不能证明去耦容量和 IR/EM 达标。
 
@@ -352,7 +359,7 @@ PT 工作目录见终端的 `PT work`。逐角核对链接、时钟定义点、�
 
 两份流文件均经 Calibre 读取，顶层为 `soc_pad_wrapper`，边界为 (−306, −306) 至 (1902, 1902) µm。DEF 和 LEF 的 124 个端口同名，122 个信号端口在转换原点后层和矩形一致。复用抽象视图前复核 FRAM-066 的 M4/M5 大阻塞与 LEFW-007 的反向线宽提示。
 
-当前 `-hierarchy design_lib` 导出的 GDS/OASIS 各有 846 个未定义引用。按名称可找到 HVT 309、LVT 359、RVT 167、IO 11 个。**本地 IO GDS 是 7MT_1TM，当前设计使用 9MT_2TM。** 库文件缺少项目映射中 M7、TM1 对应的 67、120 层图形。原厂发布说明列出了 `SP40NLLD2RN_3P3V_V0p5_9MT_2TM.gds`，本地未找到。
+上一轮用 `-hierarchy design_lib` 导出的 GDS/OASIS 各有 846 个未定义引用。按名称可找到 HVT 309、LVT 359、RVT 167、IO 11 个。本轮合并前需重新统计。**本地 IO GDS 是 7MT_1TM，当前设计使用 9MT_2TM。** 库文件缺少项目映射中 M7、TM1 对应的 67、120 层图形。原厂发布说明列出了 `SP40NLLD2RN_3P3V_V0p5_9MT_2TM.gds`，本地未找到。
 
 - 正式合并等待匹配视图或工艺方确认的兼容版本。现有库仅可在隔离目录做差异实验。合并成功、同名或外形尺寸一致都不能证明层栈兼容。
 - 旧 [合并脚本](05_pv/merge/Calibredrv/merge.tcl) 引用其他工程及七层 IO。ICW、Calibre 合并、DRC、Antenna、LVS 和 Dummy 各自独立。先检查旧绝对路径和清理命令，再按当前顶层准备输入。
