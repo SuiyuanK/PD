@@ -10,36 +10,31 @@ doc/PPT/*
 00_dc/command.log
 00_dc/default.svf
 
-
-
-
-
 01_fm_post_dc/data/lib/*.db
 01_fm_post_dc/log/*.log
 
-
+# 02_pr 工艺库和本地生成的约束
+02_pr/data/layout_files/
+02_pr/data/lef/
+02_pr/data/techfile/
 02_pr/data/*.pr.sdc
-02_pr/data/layout_files/*.gds2
-02_pr/data/layout_files/*.gds
-02_pr/data/lef/sram/*.lef
-02_pr/data/lef/*.lef
+
+# Library Manager 仅保留建库脚本
+02_pr/data/lib/*
+!02_pr/data/lib/ndm/
 02_pr/data/lib/ndm/*
-02_pr/data/techfile/milkyway/*
-02_pr/data/techfile/lef/*
-02_pr/data/techfile/synopsys_tluplus/*
-02_pr/nlib/*.nlib/*
-02_pr/rpts/power_routing/
-02_pr/rpts/place_opt/
-02_pr/rpts/cts/
-02_pr/rpts/cts_opt/
-02_pr/rpts/route/
-02_pr/rpts/route_opt/
-02_pr/rpts/chipfinish/
+!02_pr/data/lib/ndm/build_ndm.tcl
+
+# ICC2 设计库、报告、交付文件和运行日志
+02_pr/nlib/
+02_pr/rpts/
 02_pr/outputs/
+02_pr/logs/
 02_pr/icc2_command.log
 02_pr/icc2_output.txt
 02_pr/Synopsys_stack_trace_*.txt
-02_pr/default-*.svf
+02_pr/default*.svf
+
 /var/cache/fontconfig/
 
 03_fm_post_pr/data/lib/*.db
